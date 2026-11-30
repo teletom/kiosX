@@ -45,7 +45,7 @@ Systemstart (Ubuntu Server minimized)
 ### Repository (`/opt/kiosX`)
 ```text
 /opt/kiosX/
-├── VERSION                    # Semantische Versionsnummer (aktuell 1.3.0)
+├── VERSION                    # Semantische Versionsnummer (aktuell 1.3.2)
 ├── install.sh                 # Idempotentes Installations- & Update-Skript
 ├── kiosx                      # SSH-faehiges CLI-Tool (verlinkt als /usr/local/bin/kiosx)
 ├── kiosk-watchdog.sh          # Chromium-Watchdog-Schleife (POSIX sh, Pause-Flag-faehig)
@@ -260,7 +260,7 @@ kiosx update [--skip-netplan]   # git pull --ff-only && sudo bash install.sh
 ## 8. Sicherheits- & Berechtigungskonzept
 
 - **LAN/WLAN-PIN-Schutz:** Zugriffe aus dem lokalen LAN/WLAN erfordern den Zugangscode (Standard `050477`, konfigurierbar in `config.json` unter `auth.lan_pin`) inkl. Brute-Force-Sperre (5 Fehlversuche → 60 s Sperre) und signiertem `HttpOnly`-Session-Cookie (8 h). **Tailscale** (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`) und **Localhost** werden direkt ueber die echte TCP-Gegenstelle (`remote_addr`) ohne Code zugelassen.
-- **Globale Z-Touch-Geste:** Ein passiver `xinput test-xi2 --root`-Listener erkennt das Z-Muster (`Oben-Links → Oben-Rechts → Unten-Links → Unten-Rechts`, als 4 schnelle Ecken-Tipps oder gezogener Fingerstrich, automatisch kompatibel zu jeder Display-Drehung) und blendet das 10-Sekunden-Info-Overlay ein.
+- **Globale Admin-Touch-Geste:** Ein passiver `stdbuf -oL xinput test-xi2 --root`-Listener (inkl. `RawTouchBegin`/`RawButtonPress` + `libX11.XQueryPointer` fuer Vollbild-Chromium) erkennt **4× Oben-Links → 4× Oben-Rechts** (automatisch kompatibel zu jeder Display-Drehung, mit 120 ms Entprellung) und blendet das 10-Sekunden-Info-Overlay ein.
 - **Kein Root im Web-UI:** `kiosk-ui.service` laeuft als unprivilegierter Kiosk-Benutzer.
 - **Eingeschraenkte Update-Rechte:** `/etc/sudoers.d/kiosx-updater` (`0440`, `visudo`-geprueft) erlaubt passwortlos ausschliesslich `systemctl restart kiosk-ui.service` und `bash /opt/kiosX/install.sh --skip-netplan`.
 - **Snap-Confinement:** Profilverzeichnisse fuer Snap-Chromium liegen unter `~/snap/chromium/common/kiosx-profile` bzw. `~/snap/chromium/common/kiosx-touch-test` (nicht in gesperrten Dot-Verzeichnissen).

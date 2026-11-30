@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import atexit
 import copy
+import ctypes
+import ctypes.util
 from datetime import datetime, timedelta
 import hmac
 import ipaddress
@@ -1816,27 +1818,31 @@ def start_identify_overlay(seconds: int = 10) -> tuple[bool, str, str]:
 
 
 # ---------------------------------------------------------------------------
-# Globale Touch-Geste ("Z"-Muster: OL -> OR -> UL -> UR) via xinput test-xi2
+# Globale Admin-Touch-Geste (4x Oben-Links -> 4x Oben-Rechts) via XI2 + X11
 # ---------------------------------------------------------------------------
-class ZGestureDetector:
-    """Erkennt Z-Sequenz (TL -> TR -> BL -> BR) sowohl als 4 Ecken-Tipps als auch als Strich."""
-
-    SEQUENCE = ("TL", "TR", "BL", "BR")
+class CornerTapGestureDetector:
+    """Erkennt 4x Tippen Oben-Links gefolgt von 4x Tippen Oben-Rechts (inkl. Entprellung)."""
 
     def __init__(
         self,
-        corner_frac: float = 0.20,
-        max_step_sec: float = 2.5,
-        max_total_sec: float = 6.0,
+        required_taps: int = 4,
+        corner_frac: float = 0.22,
+        debounce_sec: float = 0.12,
+        max_gap_sec: float = 2.5,
+        max_total_sec: float = 10.0,
         cooldown_sec: float = 5.0,
     ) -> None:
+        self.required_taps = required_taps
         self.corner_frac = corner_frac
-        self.max_step_sec = max_step_sec
+        self.debounce_sec = debounce_sec
+        self.max_gap_sec = max_gap_sec
         self.max_total_sec = max_total_sec
         self.cooldown_sec = cooldown_sec
-        self._step: int = 0
+        self._tl_count: int = 0
+        self._tr_count: int = 0
         self._start_ts: float = 0.0
         self._last_ts: float = 0.0
+        self._last_event_ts: float = -1e9
         self._cooldown_until: float = 0.0
 
     def classify_corner(self, x: float, y: float, width: float, height: float) -> str | None:
@@ -1845,66 +1851,147 @@ class ZGestureDetector:
         nx = x / width
         ny = y / height
         f = self.corner_frac
-        left = nx <= f
-        right = nx >= (1.0 - f)
-        top = ny <= f
-        bottom = ny >= (1.0 - f)
-        if top and left:
+        if ny > f:
+            return None
+        if nx <= f:
             return "TL"
-        if top and right:
+        if nx >= (1.0 - f):
             return "TR"
-        if bottom and left:
-            return "BL"
-        if bottom and right:
-            return "BR"
         return None
 
-    def feed(self, x: float, y: float, width: float, height: float, now: float | None = None) -> bool:
+    def _reset(self) -> None:
+        self._tl_count = 0
+        self._tr_count = 0
+        self._start_ts = 0.0
+        self._last_ts = 0.0
+
+    def feed_tap(self, x: float, y: float, width: float, height: float, now: float | None = None) -> bool:
         ts = time.monotonic() if now is None else now
         if ts < self._cooldown_until:
             return False
 
+        # Entprellung: Touchscreens senden pro Tipp oft RawTouchBegin + RawButtonPress kurz nacheinander
+        if ts - self._last_event_ts < self.debounce_sec:
+            return False
+        self._last_event_ts = ts
+
+        if (self._tl_count > 0 or self._tr_count > 0) and (
+            ts - self._last_ts > self.max_gap_sec or ts - self._start_ts > self.max_total_sec
+        ):
+            self._reset()
+
         corner = self.classify_corner(x, y, width, height)
         if corner is None:
-            if self._step > 0 and (ts - self._last_ts > self.max_step_sec or ts - self._start_ts > self.max_total_sec):
-                self._step = 0
+            self._reset()
             return False
 
-        # Timeout pruefen
-        if self._step > 0 and (ts - self._last_ts > self.max_step_sec or ts - self._start_ts > self.max_total_sec):
-            self._step = 0
-
-        # Bereits in der aktuellen Ecke (z. B. waehrend Ziehen/Finger bleibt kurz liegen) -> ignorieren
-        if self._step > 0 and corner == self.SEQUENCE[self._step - 1]:
-            self._last_ts = ts
-            return False
-
-        expected = self.SEQUENCE[self._step]
-        if corner == expected:
-            if self._step == 0:
-                self._start_ts = ts
-            self._last_ts = ts
-            self._step += 1
-            if self._step == len(self.SEQUENCE):
-                self._step = 0
-                self._cooldown_until = ts + self.cooldown_sec
-                return True
-            return False
-
-        # Neustart falls wieder bei TL begonnen wird
         if corner == "TL":
-            self._step = 1
-            self._start_ts = ts
+            if self._tr_count > 0:
+                # Neue Sequenz beginnen
+                self._reset()
+            if self._tl_count == 0:
+                self._start_ts = ts
+            self._tl_count += 1
             self._last_ts = ts
-        else:
-            self._step = 0
+            return False
+
+        if corner == "TR":
+            if self._tl_count >= self.required_taps:
+                self._tr_count += 1
+                self._last_ts = ts
+                if self._tr_count >= self.required_taps:
+                    self._reset()
+                    self._cooldown_until = ts + self.cooldown_sec
+                    return True
+                return False
+            self._reset()
+            return False
+
         return False
 
 
-class TouchGestureMonitor:
-    """Hoert passiv per 'xinput test-xi2 --root' auf die globale Z-Geste am Bildschirm."""
+class _X11PointerReader:
+    """Liest die aktuelle transformierte Root-Zeigerposition direkt per libX11 (0,1 ms)."""
 
-    EVENT_RE = re.compile(r"^EVENT type \d+ \((ButtonPress|Motion|TouchBegin|TouchUpdate)\)")
+    def __init__(self) -> None:
+        self._lib = None
+        self._dpy = None
+        self._root = 0
+
+    def open(self, display_name: str) -> bool:
+        self.close()
+        try:
+            lib_name = ctypes.util.find_library("X11") or "libX11.so.6"
+            lib = ctypes.CDLL(lib_name)
+            lib.XOpenDisplay.restype = ctypes.c_void_p
+            lib.XOpenDisplay.argtypes = [ctypes.c_char_p]
+            lib.XCloseDisplay.argtypes = [ctypes.c_void_p]
+            lib.XDefaultRootWindow.restype = ctypes.c_ulong
+            lib.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
+            lib.XQueryPointer.restype = ctypes.c_int
+            lib.XQueryPointer.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_ulong,
+                ctypes.POINTER(ctypes.c_ulong),
+                ctypes.POINTER(ctypes.c_ulong),
+                ctypes.POINTER(ctypes.c_int),
+                ctypes.POINTER(ctypes.c_int),
+                ctypes.POINTER(ctypes.c_int),
+                ctypes.POINTER(ctypes.c_int),
+                ctypes.POINTER(ctypes.c_uint),
+            ]
+            dpy = lib.XOpenDisplay(display_name.encode("utf-8") if display_name else None)
+            if not dpy:
+                return False
+            self._lib = lib
+            self._dpy = dpy
+            self._root = lib.XDefaultRootWindow(dpy)
+            return True
+        except Exception:
+            self.close()
+            return False
+
+    def query(self) -> tuple[int, int] | None:
+        if not self._lib or not self._dpy:
+            return None
+        try:
+            r_ret, c_ret = ctypes.c_ulong(), ctypes.c_ulong()
+            rx, ry, wx, wy = ctypes.c_int(), ctypes.c_int(), ctypes.c_int(), ctypes.c_int()
+            mask = ctypes.c_uint()
+            ok = self._lib.XQueryPointer(
+                self._dpy,
+                self._root,
+                ctypes.byref(r_ret),
+                ctypes.byref(c_ret),
+                ctypes.byref(rx),
+                ctypes.byref(ry),
+                ctypes.byref(wx),
+                ctypes.byref(wy),
+                ctypes.byref(mask),
+            )
+            if ok:
+                return rx.value, ry.value
+        except Exception:
+            pass
+        return None
+
+    def close(self) -> None:
+        if self._lib and self._dpy:
+            try:
+                self._lib.XCloseDisplay(self._dpy)
+            except Exception:
+                pass
+        self._dpy = None
+        self._lib = None
+        self._root = 0
+
+
+class TouchGestureMonitor:
+    """Hoert passiv per 'stdbuf -oL xinput test-xi2 --root' auf globale Raw-Touch/Klick-Events."""
+
+    # RawButtonPress / RawTouchBegin feuern global auch ueber Vollbild-Chromium!
+    EVENT_RE = re.compile(r"^EVENT type \d+ \((RawButtonPress|RawTouchBegin|ButtonPress|TouchBegin)\)")
+    DETAIL_RE = re.compile(r"^\s+detail:\s*(\d+)")
     ROOT_RE = re.compile(r"^\s+root:\s*([0-9.]+)/([0-9.]+)")
     SCREEN_RE = re.compile(r"current\s+(\d+)\s*x\s*(\d+)")
 
@@ -1912,7 +1999,7 @@ class TouchGestureMonitor:
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
         self._proc: subprocess.Popen[str] | None = None
-        self._detector = ZGestureDetector()
+        self._detector = CornerTapGestureDetector()
         self._screen_size: tuple[int, int] = (1920, 1080)
         self._last_size_check: float = 0.0
 
@@ -1949,41 +2036,70 @@ class TouchGestureMonitor:
                 pass
         return self._screen_size
 
+    def _handle_tap(self, x: float, y: float) -> None:
+        w, h = self._refresh_screen_size()
+        if self._detector.feed_tap(x, y, w, h):
+            cfg = load_config(ensure_id=False)
+            if cfg.get("gesture_enabled", True):
+                print("[kiosX] Admin-Touch-Geste erkannt (4x OL -> 4x OR) – oeffne Info-Overlay.", flush=True)
+                start_identify_overlay(seconds=10)
+
     def _loop(self) -> None:
         self._stop_event.wait(2.0)
+        ptr_reader = _X11PointerReader()
         while not self._stop_event.is_set():
             try:
+                env = build_runtime_env()
+                ptr_reader.open(env.get("DISPLAY", ":0"))
+
+                # stdbuf -oL verhindert 4KB-stdio-Blockpufferung von xinput bei Pipe-Ausgabe!
+                cmd = ["xinput", "test-xi2", "--root"]
+                if shutil.which("stdbuf"):
+                    cmd = ["stdbuf", "-oL", *cmd]
+
                 self._proc = subprocess.Popen(
-                    ["xinput", "test-xi2", "--root"],
+                    cmd,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.DEVNULL,
                     text=True,
                     bufsize=1,
-                    env=build_runtime_env(),
+                    env=env,
                 )
-                in_relevant_event = False
+                cur_event: str | None = None
                 assert self._proc.stdout is not None
                 for line in self._proc.stdout:
                     if self._stop_event.is_set():
                         break
                     if line.startswith("EVENT "):
-                        in_relevant_event = bool(self.EVENT_RE.match(line))
+                        m_ev = self.EVENT_RE.match(line)
+                        cur_event = m_ev.group(1) if m_ev else None
                         continue
-                    if not in_relevant_event:
+                    if not cur_event:
                         continue
-                    m_root = self.ROOT_RE.match(line)
-                    if m_root:
-                        in_relevant_event = False
-                        x = float(m_root.group(1))
-                        y = float(m_root.group(2))
-                        w, h = self._refresh_screen_size()
-                        if self._detector.feed(x, y, w, h):
-                            cfg = load_config(ensure_id=False)
-                            if cfg.get("gesture_enabled", True):
-                                start_identify_overlay(seconds=10)
+
+                    if cur_event in ("RawButtonPress", "RawTouchBegin"):
+                        m_det = self.DETAIL_RE.match(line)
+                        if m_det:
+                            detail_num = int(m_det.group(1))
+                            ev_type = cur_event
+                            cur_event = None
+                            # Mausrad-Events (Buttons 4-7) bei RawButtonPress ignorieren
+                            if ev_type == "RawButtonPress" and detail_num not in (1, 2, 3):
+                                continue
+                            # Kurz warten, damit Xorg den Pointer bei Touch-Events aktualisiert hat
+                            time.sleep(0.015)
+                            pos = ptr_reader.query()
+                            if pos is not None:
+                                self._handle_tap(pos[0], pos[1])
+                    else:
+                        m_root = self.ROOT_RE.match(line)
+                        if m_root:
+                            cur_event = None
+                            self._handle_tap(float(m_root.group(1)), float(m_root.group(2)))
             except Exception:
                 pass
             finally:
+                ptr_reader.close()
                 if self._proc is not None:
                     try:
                         self._proc.terminate()
