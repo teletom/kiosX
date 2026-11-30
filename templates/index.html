@@ -142,15 +142,24 @@
     }
 
     details.section-card > summary::after {
-      content: "▸";
-      font-size: 1rem;
-      opacity: 0.7;
+      content: "";
+      background-image: none !important;
+      float: none !important;
+      display: inline-block;
+      width: 0.55rem;
+      height: 0.55rem;
+      border-right: 2px solid currentColor;
+      border-bottom: 2px solid currentColor;
+      opacity: 0.72;
+      transform: rotate(-45deg);
       transition: transform 0.16s ease;
-      margin-left: 0.35rem;
+      margin-left: 0.55rem;
+      margin-right: 0.15rem;
+      flex-shrink: 0;
     }
 
     details.section-card[open] > summary::after {
-      transform: rotate(90deg);
+      transform: rotate(45deg);
     }
 
     details.section-card[open] > summary {
@@ -435,6 +444,93 @@
       margin: 0;
     }
 
+    /* Eingebaute Touch-Tastatur (ausschliesslich im lokalen Kiosk-Modus ?local_ui=1 aktiv) */
+    #kiosx-vkbd {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 950;
+      background: #0f172a;
+      border-top: 2px solid #38bdf8;
+      padding: 0.55rem 0.5rem 0.7rem;
+      box-shadow: 0 -14px 36px rgba(0, 0, 0, 0.45);
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: manipulation;
+    }
+
+    .vkbd-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      max-width: 960px;
+      margin: 0 auto 0.45rem;
+      color: #cbd5e1;
+      font-size: 0.82rem;
+    }
+
+    .vkbd-preview {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      background: #020617;
+      border: 1px solid #334155;
+      color: #f8fafc;
+      border-radius: 0.4rem;
+      padding: 0.25rem 0.6rem;
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .vkbd-rows {
+      max-width: 960px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 0.38rem;
+    }
+
+    .vkbd-row {
+      display: flex;
+      gap: 0.32rem;
+      justify-content: center;
+    }
+
+    .vkbd-key {
+      flex: 1;
+      min-width: 0;
+      height: 3rem;
+      margin: 0 !important;
+      padding: 0 0.25rem !important;
+      border-radius: 0.45rem !important;
+      border: 1px solid #334155 !important;
+      background: #1e293b !important;
+      color: #f8fafc !important;
+      font-size: 1.05rem !important;
+      font-weight: 600 !important;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .vkbd-key:active {
+      background: #38bdf8 !important;
+      color: #020617 !important;
+      transform: scale(0.97);
+    }
+
+    .vkbd-key.wide   { flex: 1.65; background: #334155 !important; font-size: 0.92rem !important; }
+    .vkbd-key.space  { flex: 3.6; }
+    .vkbd-key.done   { flex: 1.8; background: #16a34a !important; border-color: #16a34a !important; font-size: 0.95rem !important; }
+    .vkbd-key.accent { flex: 1.75; background: #1d4ed8 !important; border-color: #2563eb !important; font-size: 0.85rem !important; }
+
+    body.vkbd-open {
+      padding-bottom: 22rem;
+    }
+
     @media (max-width: 640px) {
       .save-bar { justify-content: stretch; }
       .save-bar button { width: 100%; }
@@ -472,6 +568,9 @@
         </span>
         <button type="button" id="btn-close-local-ui" hidden title="Lokale Web-UI schliessen und zum Kiosk zurueckkehren">
           &larr; Zur&uuml;ck zum Kiosk
+        </button>
+        <button type="button" id="btn-vkbd-toggle" class="outline secondary" hidden style="padding: 0.3rem 0.75rem; font-size: 0.82rem; margin: 0;" title="Touch-Tastatur am Kiosk ein-/ausblenden">
+          &#9000; Tastatur
         </button>
         <button type="button" id="btn-identify" class="outline" style="padding: 0.3rem 0.75rem; font-size: 0.82rem; margin: 0;" title="Kiosk-ID &amp; Infos fuer 10s am Display einblenden (ohne Browser-Neustart)">
           ID am Display
@@ -937,6 +1036,16 @@
       </div>
     </details>
   </main>
+
+  <!-- Touch-Tastatur (nur im lokalen Kiosk-Modus ?local_ui=1 nutzbar) -->
+  <div id="kiosx-vkbd" hidden aria-label="Touch-Tastatur">
+    <div class="vkbd-bar">
+      <span class="vkbd-preview" id="vkbd-preview">Feld antippen&hellip;</span>
+      <button type="button" id="vkbd-clear" class="vkbd-key wide" style="flex: 0 0 auto; height: 2rem; padding: 0 0.75rem !important;">Leeren</button>
+      <button type="button" id="vkbd-hide" class="vkbd-key done" style="flex: 0 0 auto; height: 2rem; padding: 0 0.85rem !important;">&#10003; Fertig</button>
+    </div>
+    <div class="vkbd-rows" id="vkbd-rows"></div>
+  </div>
 
   <script>
     let currentConfig = {{ config | tojson }};
@@ -1794,8 +1903,9 @@
       }
     });
 
-    // Lokaler Kiosk-Touch-Modus (?local_ui=1): "Zurueck zum Kiosk"-Button einblenden
-    (function initLocalUiCloseBtn() {
+    // Lokaler Kiosk-Touch-Modus (?local_ui=1): "Zurueck zum Kiosk" + Touch-Tastatur
+    // Hinweis: Am Smartphone und Desktop ist ?local_ui=1 NICHT aktiv -> dort bleibt die native Tastatur unberuehrt!
+    (function initLocalKioskMode() {
       const params = new URLSearchParams(window.location.search);
       if (params.get("local_ui") === "1") {
         try { sessionStorage.setItem("kiosx_local_ui", "1"); } catch (_) {}
@@ -1804,8 +1914,11 @@
       try {
         if (sessionStorage.getItem("kiosx_local_ui") === "1") isLocalUi = true;
       } catch (_) {}
+
+      if (!isLocalUi) return;
+
       const closeBtn = $("btn-close-local-ui");
-      if (isLocalUi && closeBtn) {
+      if (closeBtn) {
         closeBtn.hidden = false;
         closeBtn.addEventListener("click", async () => {
           setBusy(closeBtn, true, "Schliesse...");
@@ -1819,6 +1932,180 @@
           window.close();
         });
       }
+
+      // Eingebaute QWERTZ Touch-Tastatur
+      const vkbd = $("kiosx-vkbd");
+      const vkbdRows = $("vkbd-rows");
+      const vkbdPreview = $("vkbd-preview");
+      const toggleBtn = $("btn-vkbd-toggle");
+      if (!vkbd || !vkbdRows || !toggleBtn) return;
+
+      toggleBtn.hidden = false;
+      let vkbdEnabled = true;
+      let vkbdLayout = "lower"; // lower | upper | sym
+      let activeInput = null;
+
+      const LAYOUTS = {
+        lower: [
+          ["q","w","e","r","t","z","u","i","o","p","ü"],
+          ["a","s","d","f","g","h","j","k","l","ö","ä"],
+          [{k:"SHIFT",l:"⇧",c:"wide"},"y","x","c","v","b","n","m",".","/",{k:"BACK",l:"⌫",c:"wide"}],
+          [{k:"SYM",l:"123",c:"wide"},{k:"HTTPS",l:"https://",c:"accent"},{k:"SPACE",l:"Leertaste",c:"space"},"-","_",{k:"DONE",l:"✓ Fertig",c:"done"}],
+        ],
+        upper: [
+          ["Q","W","E","R","T","Z","U","I","O","P","Ü"],
+          ["A","S","D","F","G","H","J","K","L","Ö","Ä"],
+          [{k:"SHIFT",l:"⇧",c:"wide accent"},"Y","X","C","V","B","N","M",":","/",{k:"BACK",l:"⌫",c:"wide"}],
+          [{k:"SYM",l:"123",c:"wide"},{k:"HTTPS",l:"https://",c:"accent"},{k:"SPACE",l:"Leertaste",c:"space"},"-","_",{k:"DONE",l:"✓ Fertig",c:"done"}],
+        ],
+        sym: [
+          ["1","2","3","4","5","6","7","8","9","0"],
+          ["-","/",":",";","(",")","@","&","=","?"],
+          [{k:"HTTPS",l:"https://",c:"accent"},".",",","_","~","#","+","%",{k:"BACK",l:"⌫",c:"wide"}],
+          [{k:"ABC",l:"ABC",c:"wide"},{k:"HTTP",l:"http://",c:"wide"},{k:"SPACE",l:"Leertaste",c:"space"},{k:"DONE",l:"✓ Fertig",c:"done"}],
+        ],
+      };
+
+      function isTextInput(el) {
+        if (!el || el.tagName !== "INPUT" || el.disabled || el.readOnly) return false;
+        const t = (el.type || "text").toLowerCase();
+        return ["text", "url", "password", "number", "search", "email"].includes(t);
+      }
+
+      function updatePreview() {
+        if (!activeInput) {
+          vkbdPreview.textContent = "Eingabefeld antippen…";
+          return;
+        }
+        const val = activeInput.value || "";
+        vkbdPreview.textContent = activeInput.type === "password" ? "•".repeat(val.length) : (val || "(leer)");
+      }
+
+      function showVkbd() {
+        vkbd.hidden = false;
+        document.body.classList.add("vkbd-open");
+        toggleBtn.classList.remove("secondary");
+        updatePreview();
+        if (activeInput) {
+          setTimeout(() => activeInput.scrollIntoView({ behavior: "smooth", block: "center" }), 60);
+        }
+      }
+
+      function hideVkbd() {
+        vkbd.hidden = true;
+        document.body.classList.remove("vkbd-open");
+        toggleBtn.classList.add("secondary");
+      }
+
+      function applyInputValue(el, nextVal, caretPos) {
+        el.value = nextVal;
+        try {
+          if (typeof caretPos === "number" && el.type !== "number") {
+            el.setSelectionRange(caretPos, caretPos);
+          }
+        } catch (_) {}
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+        updatePreview();
+      }
+
+      function handleKey(spec) {
+        const key = typeof spec === "string" ? spec : spec.k;
+        if (key === "SHIFT") {
+          vkbdLayout = vkbdLayout === "upper" ? "lower" : "upper";
+          renderVkbd();
+          return;
+        }
+        if (key === "SYM") {
+          vkbdLayout = "sym";
+          renderVkbd();
+          return;
+        }
+        if (key === "ABC") {
+          vkbdLayout = "lower";
+          renderVkbd();
+          return;
+        }
+        if (key === "DONE") {
+          hideVkbd();
+          return;
+        }
+        if (!activeInput) return;
+
+        const val = activeInput.value || "";
+        let start = val.length;
+        let end = val.length;
+        try {
+          if (activeInput.type !== "number" && typeof activeInput.selectionStart === "number") {
+            start = activeInput.selectionStart;
+            end = activeInput.selectionEnd;
+          }
+        } catch (_) {}
+
+        if (key === "BACK") {
+          if (start !== end) {
+            applyInputValue(activeInput, val.slice(0, start) + val.slice(end), start);
+          } else if (start > 0) {
+            applyInputValue(activeInput, val.slice(0, start - 1) + val.slice(end), start - 1);
+          }
+          return;
+        }
+
+        const text = key === "SPACE" ? " " : key === "HTTPS" ? "https://" : key === "HTTP" ? "http://" : key;
+        applyInputValue(activeInput, val.slice(0, start) + text + val.slice(end), start + text.length);
+      }
+
+      function renderVkbd() {
+        vkbdRows.innerHTML = "";
+        (LAYOUTS[vkbdLayout] || LAYOUTS.lower).forEach((row) => {
+          const rowEl = document.createElement("div");
+          rowEl.className = "vkbd-row";
+          row.forEach((item) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "vkbd-key" + (typeof item === "object" && item.c ? ` ${item.c}` : "");
+            btn.textContent = typeof item === "string" ? item : item.l;
+            btn.addEventListener("pointerdown", (e) => {
+              e.preventDefault(); // Fokus im aktiven Eingabefeld behalten
+              handleKey(item);
+            });
+            rowEl.appendChild(btn);
+          });
+          vkbdRows.appendChild(rowEl);
+        });
+      }
+
+      document.addEventListener("focusin", (e) => {
+        if (isTextInput(e.target)) {
+          activeInput = e.target;
+          vkbdLayout = e.target.type === "number" ? "sym" : "lower";
+          renderVkbd();
+          if (vkbdEnabled) showVkbd();
+        }
+      });
+
+      toggleBtn.addEventListener("click", () => {
+        if (vkbd.hidden) {
+          vkbdEnabled = true;
+          renderVkbd();
+          showVkbd();
+        } else {
+          vkbdEnabled = false;
+          hideVkbd();
+        }
+      });
+
+      $("vkbd-hide").addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        hideVkbd();
+      });
+
+      $("vkbd-clear").addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        if (activeInput) applyInputValue(activeInput, "", 0);
+      });
+
+      renderVkbd();
     })();
 
     // System Reboot & Shutdown
