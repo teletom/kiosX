@@ -224,9 +224,9 @@ if (( X11_AVAILABLE == 1 )) && [[ -n "${TOUCH_DEVICE}" ]]; then
                 [[ -n "${id}" ]] && TOUCH_IDS+=("${id}")
             done < <(
                 xinput list 2>/dev/null | awk -v name="${TOUCH_DEVICE}" '
-                    /slave[[:space:]]+pointer/ {
+                    /slave[[:space:]]+pointer|floating[[:space:]]+slave/ {
                         line = $0
-                        sub(/^[[:space:]↳⎜⎢⎡⎣│├└─]+/, "", line)
+                        sub(/^[[:space:]↳⎜⎢⎡⎣│├└─∼~]+/, "", line)
                         sub(/[[:space:]]+id=[0-9]+.*$/, "", line)
                         if (line == name) {
                             if (match($0, /id=[0-9]+/)) {
@@ -239,6 +239,8 @@ if (( X11_AVAILABLE == 1 )) && [[ -n "${TOUCH_DEVICE}" ]]; then
             if (( ${#TOUCH_IDS[@]} == 0 )); then
                 if fallback_id="$(xinput list --id-only "pointer:${TOUCH_DEVICE}" 2>/dev/null)"; then
                     [[ -n "${fallback_id}" ]] && TOUCH_IDS=("${fallback_id}")
+                elif fallback_id="$(xinput list --id-only "${TOUCH_DEVICE}" 2>/dev/null)"; then
+                    [[ -n "${fallback_id}" ]] && TOUCH_IDS=("${fallback_id}")
                 fi
             fi
         fi
@@ -246,6 +248,7 @@ if (( X11_AVAILABLE == 1 )) && [[ -n "${TOUCH_DEVICE}" ]]; then
         if (( ${#TOUCH_IDS[@]} == 0 )); then
             warn "Touch-Geraet '${TOUCH_DEVICE}' nicht gefunden – uebersprungen."
         else
+            MASTER_PTR_ID="$(xinput list 2>/dev/null | awk '/\[master[[:space:]]+pointer/ { if (match($0, /id=[0-9]+/)) { print substr($0, RSTART+3, RLENGTH-3); exit } }')"
             for dev_id in "${TOUCH_IDS[@]}"; do
                 # Falls Primaer-Display im Zeitplan-Standby ist, Touch deaktivieren
                 if [[ "${FORCE_OFF_PRIMARY}" == "1" ]]; then
@@ -254,8 +257,13 @@ if (( X11_AVAILABLE == 1 )) && [[ -n "${TOUCH_DEVICE}" ]]; then
                     continue
                 fi
 
-                # 0) Sicherstellen, dass Touch nach Standby wieder aktiviert ist
+                # 0) Sicherstellen, dass Touch nach Standby wieder aktiviert & am Master-Pointer angehaengt ist
                 xinput enable "${dev_id}" >/dev/null 2>&1 || true
+                if [[ -n "${MASTER_PTR_ID}" ]] && xinput list 2>/dev/null | grep -qE "id=${dev_id}[[:space:]]+\[floating[[:space:]]+slave"; then
+                    log "Haenge Touch-Geraet ID=${dev_id} wieder an Master-Pointer ID=${MASTER_PTR_ID} an..."
+                    xinput reattach "${dev_id}" "${MASTER_PTR_ID}" >/dev/null 2>&1 || true
+                    xinput enable "${dev_id}" >/dev/null 2>&1 || true
+                fi
 
                 # 1) Touch-Geraet an Primaer-Monitor binden
                 #    Hinweis: xinput map-to-output uebernimmt die aktuelle xrandr-Drehung automatisch!

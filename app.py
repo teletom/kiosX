@@ -604,12 +604,12 @@ class DisplayScheduleManager:
         else:
             res = run_cmd(["xinput", "list"], timeout=4)
             if res.returncode == 0:
-                line_re = re.compile(r"^(.*?)\s+id=(\d+)\s+\[slave\s+pointer\b")
+                line_re = re.compile(r"^(.*?)\s+id=(\d+)\s+\[(?:slave\s+pointer|floating\s+slave)\b")
                 for line in res.stdout.splitlines():
                     m = line_re.search(line)
                     if not m:
                         continue
-                    cleaned = re.sub(r"^[\s\u239c\u23a1\u23a2\u23a3\u21b3│├└─]+", "", m.group(1)).strip()
+                    cleaned = re.sub(r"^[\s\u223c\u239c\u23a1\u23a2\u23a3\u21b3│├└─~]+", "", m.group(1)).strip()
                     if cleaned == touch_dev:
                         ids.append(m.group(2))
         cmd_op = "enable" if enabled else "disable"
@@ -1164,14 +1164,14 @@ def get_touch_devices() -> dict[str, Any]:
 
     devices: list[dict[str, Any]] = []
     seen_names: set[str] = set()
-    line_re = re.compile(r"^(.*?)\s+id=(\d+)\s+\[slave\s+pointer\b")
+    line_re = re.compile(r"^(.*?)\s+id=(\d+)\s+\[(slave\s+pointer|floating\s+slave)\b")
 
     for raw_line in res.stdout.splitlines():
         m = line_re.search(raw_line)
         if not m:
             continue
-        raw_name, dev_id = m.group(1), int(m.group(2))
-        name = re.sub(r"^[\s\u239c\u23a1\u23a2\u23a3\u21b3│├└─]+", "", raw_name).strip()
+        raw_name, dev_id, kind = m.group(1), int(m.group(2)), m.group(3)
+        name = re.sub(r"^[\s\u223c\u239c\u23a1\u23a2\u23a3\u21b3│├└─~]+", "", raw_name).strip()
         if not name or "XTEST" in name.upper():
             continue
         if name in seen_names:
@@ -1182,6 +1182,7 @@ def get_touch_devices() -> dict[str, Any]:
                 "id": dev_id,
                 "name": name,
                 "is_touch": bool(TOUCH_NAME_REGEX.search(name)),
+                "disabled": kind.startswith("floating"),
             }
         )
 
