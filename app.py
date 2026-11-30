@@ -1674,6 +1674,109 @@ def get_identify_pid_file() -> Path:
     return get_runtime_dir() / "kiosx-identify.pid"
 
 
+def get_local_ui_pid_file() -> Path:
+    return get_runtime_dir() / "kiosx-local-ui.pid"
+
+
+def _get_isolated_profile_dir(chrome_bin: str, folder_name: str) -> Path:
+    real_bin = os.path.realpath(chrome_bin)
+    is_snap = "/snap/" in chrome_bin or "/snap/" in real_bin or real_bin.endswith("/snap")
+    if not is_snap and os.path.isfile(chrome_bin):
+        try:
+            with open(chrome_bin, "rb") as fh:
+                head = fh.read(2048)
+            if head.startswith(b"#!") and b"snap" in head:
+                is_snap = True
+        except OSError:
+            pass
+    if is_snap:
+        profile = Path.home() / "snap" / "chromium" / "common" / folder_name
+    else:
+        profile = get_runtime_dir() / f"{folder_name}-profile"
+    profile.mkdir(parents=True, exist_ok=True)
+    return profile
+
+
+def stop_local_ui() -> bool:
+    """Schliesst das lokale Web-UI-Vollbildfenster am Kiosk-Bildschirm."""
+    pid_file = get_local_ui_pid_file()
+    stopped = False
+    if pid_file.is_file():
+        try:
+            pid = int(pid_file.read_text(encoding="utf-8").strip())
+            if is_pid_alive(pid):
+                try:
+                    os.killpg(os.getpgid(pid), signal.SIGTERM)
+                except OSError:
+                    try:
+                        os.kill(pid, signal.SIGTERM)
+                    except OSError:
+                        pass
+                for _ in range(12):
+                    if not is_pid_alive(pid):
+                        break
+                    time.sleep(0.08)
+                if is_pid_alive(pid):
+                    try:
+                        os.killpg(os.getpgid(pid), signal.SIGKILL)
+                    except OSError:
+                        pass
+                stopped = True
+        except (OSError, ValueError):
+            pass
+        pid_file.unlink(missing_ok=True)
+
+    try:
+        run_cmd(["pkill", "-f", "kiosx-local-ui"], timeout=3)
+    except OSError:
+        pass
+    return stopped
+
+
+def start_local_ui() -> tuple[bool, str]:
+    """Oeffnet die kiosX Web-UI direkt am Kiosk-Display ueber dem laufenden Kiosk-Browser."""
+    chrome_bin = resolve_chromium_binary()
+    if not chrome_bin:
+        return False, "Chromium ist nicht installiert."
+
+    if shutil.which("xset"):
+        check = run_cmd(["xset", "q"], timeout=4)
+        if check.returncode != 0:
+            return False, "Keine aktive X11-Session unter DISPLAY=:0 erreichbar."
+
+    stop_identify_overlay()
+    stop_local_ui()
+    profile_dir = _get_isolated_profile_dir(chrome_bin, "kiosx-local-ui")
+    ui_url = f"http://127.0.0.1:{LISTEN_PORT}/?local_ui=1"
+
+    cmd = [
+        chrome_bin,
+        "--kiosk",
+        f"--user-data-dir={profile_dir}",
+        "--noerrdialogs",
+        "--disable-infobars",
+        "--no-first-run",
+        "--overscroll-history-navigation=0",
+        "--disable-pinch",
+        "--start-fullscreen",
+        "--new-window",
+        ui_url,
+    ]
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            env=build_runtime_env(),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError as exc:
+        return False, f"Lokale Web-UI konnte nicht gestartet werden: {exc}"
+
+    get_local_ui_pid_file().write_text(str(proc.pid), encoding="utf-8")
+    return True, "Web-UI wurde direkt am Kiosk-Display geoeffnet."
+
+
 def _has_tkinter() -> bool:
     try:
         res = subprocess.run(
@@ -2678,6 +2781,74 @@ def api_identify():
     seconds = max(3, min(60, seconds))
     ok, msg, method = start_identify_overlay(seconds=seconds)
     return jsonify({"ok": ok, "active": ok, "seconds": seconds, "method": method, "message": msg}), (200 if ok else 500)
+
+
+@app.route("/api/local-ui", methods=["POST"])
+def api_local_ui():
+    """Oeffnet oder schliesst die lokale Web-UI direkt am Kiosk-Bildschirm."""
+    payload = request.get_json(silent=True) or {}
+    action = str(payload.get("action", "open")).strip().lower()
+
+    if action in ("close", "stop"):
+        stop_local_ui()
+        return jsonify({"ok": True, "active": False, "message": "Lokale Web-UI wurde geschlossen."})
+
+    if action in ("open", "start"):
+        ok, msg = start_local_ui()
+        return jsonify({"ok": ok, "active": ok, "message": msg}), (200 if ok else 500)
+
+    return jsonify({"ok": False, "message": f"Unbekannte Aktion: {action}"}), 400
+
+
+@app.route("/api/system-power", methods=["POST"])
+def api_system_power():
+    """Fuehrt einen sauberen System-Neustart (reboot) oder Shutdown (poweroff) aus."""
+    payload = request.get_json(silent=True) or {}
+    action = str(payload.get("action", "")).strip().lower()
+
+    cmd_map = {
+        "reboot": ("/usr/bin/systemctl", "reboot", "Kiosk wird jetzt neu gestartet..."),
+        "shutdown": ("/usr/bin/systemctl", "poweroff", "Kiosk wird jetzt heruntergefahren..."),
+    }
+    if action not in cmd_map:
+        return jsonify({"ok": False, "message": "Ungueltige Aktion (erlaubt: reboot, shutdown)."}), 400
+
+    systemctl_bin, subcmd, ok_msg = cmd_map[action]
+
+    # Pruefen, ob sudoers-Regel vorhanden ist (Root darf immer)
+    if os.geteuid() != 0:
+        chk = subprocess.run(
+            ["sudo", "-n", "-l", systemctl_bin, subcmd],
+            capture_output=True,
+            text=True,
+            timeout=4,
+            check=False,
+        )
+        if chk.returncode != 0:
+            return (
+                jsonify(
+                    {
+                        "ok": False,
+                        "message": "Fehlende Berechtigung fuer Reboot/Shutdown – bitte einmal 'sudo bash /opt/kiosX/install.sh --skip-netplan' ausfuehren.",
+                    }
+                ),
+                500,
+            )
+        bg_cmd = f"sleep 1; sudo -n {systemctl_bin} {subcmd}"
+    else:
+        bg_cmd = f"sleep 1; {systemctl_bin} {subcmd}"
+
+    try:
+        subprocess.Popen(
+            ["/bin/sh", "-c", bg_cmd],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError as exc:
+        return jsonify({"ok": False, "message": f"Systembefehl fehlgeschlagen: {exc}"}), 500
+
+    return jsonify({"ok": True, "action": action, "message": ok_msg})
 
 
 if __name__ == "__main__":

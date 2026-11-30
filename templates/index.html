@@ -415,6 +415,26 @@
       color: #fff !important;
     }
 
+    button.btn-danger {
+      border-color: var(--kiosx-err) !important;
+      color: var(--kiosx-err) !important;
+    }
+
+    button.btn-danger:hover {
+      background-color: var(--kiosx-err) !important;
+      color: #fff !important;
+    }
+
+    button#btn-close-local-ui {
+      background-color: var(--kiosx-err);
+      border-color: var(--kiosx-err);
+      color: #fff;
+      padding: 0.35rem 0.9rem;
+      font-size: 0.85rem;
+      font-weight: 700;
+      margin: 0;
+    }
+
     @media (max-width: 640px) {
       .save-bar { justify-content: stretch; }
       .save-bar button { width: 100%; }
@@ -450,6 +470,9 @@
           <span class="dot {{ 'ok' if hardware.audio.available else 'warn' }}"></span>
           Audio: {{ hardware.audio.cards|length }} Karte(n)
         </span>
+        <button type="button" id="btn-close-local-ui" hidden title="Lokale Web-UI schliessen und zum Kiosk zurueckkehren">
+          &larr; Zur&uuml;ck zum Kiosk
+        </button>
         <button type="button" id="btn-identify" class="outline" style="padding: 0.3rem 0.75rem; font-size: 0.82rem; margin: 0;" title="Kiosk-ID &amp; Infos fuer 10s am Display einblenden (ohne Browser-Neustart)">
           ID am Display
         </button>
@@ -897,6 +920,18 @@
           </button>
           <button type="button" id="btn-apply-update" class="outline" disabled>
             Update installieren
+          </button>
+        </div>
+
+        <hr>
+
+        <div class="row-actions">
+          <strong style="font-size: 0.9rem; margin-right: 0.25rem;">System-Steuerung:</strong>
+          <button type="button" id="btn-sys-reboot" class="secondary outline">
+            Kiosk neu starten
+          </button>
+          <button type="button" id="btn-sys-shutdown" class="outline btn-danger">
+            Herunterfahren
           </button>
         </div>
       </div>
@@ -1758,6 +1793,66 @@
         setBusy(btn, false);
       }
     });
+
+    // Lokaler Kiosk-Touch-Modus (?local_ui=1): "Zurueck zum Kiosk"-Button einblenden
+    (function initLocalUiCloseBtn() {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("local_ui") === "1") {
+        try { sessionStorage.setItem("kiosx_local_ui", "1"); } catch (_) {}
+      }
+      let isLocalUi = params.get("local_ui") === "1";
+      try {
+        if (sessionStorage.getItem("kiosx_local_ui") === "1") isLocalUi = true;
+      } catch (_) {}
+      const closeBtn = $("btn-close-local-ui");
+      if (isLocalUi && closeBtn) {
+        closeBtn.hidden = false;
+        closeBtn.addEventListener("click", async () => {
+          setBusy(closeBtn, true, "Schliesse...");
+          try {
+            await fetch("/api/local-ui", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ action: "close" }),
+            });
+          } catch (_) {}
+          window.close();
+        });
+      }
+    })();
+
+    // System Reboot & Shutdown
+    async function triggerSystemPower(action, btn) {
+      const confirmMsg = action === "reboot"
+        ? "Kiosk-Rechner jetzt wirklich neu starten?"
+        : "Kiosk-Rechner jetzt wirklich herunterfahren (ausschalten)?";
+      if (!window.confirm(confirmMsg)) return;
+
+      setBusy(btn, true, action === "reboot" ? "Starte neu..." : "Fahre herunter...");
+      try {
+        const res = await fetch("/api/system-power", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          showToast(data.message || "Systembefehl fehlgeschlagen.", "error");
+          setBusy(btn, false);
+          return;
+        }
+        showToast(data.message, action === "reboot" ? "info" : "warning");
+        if (action === "reboot") {
+          setTimeout(() => waitForServerBackOnline(50), 5000);
+        }
+      } catch (err) {
+        showToast(`Netzwerkfehler: ${err.message}`, "error");
+        setBusy(btn, false);
+      }
+    }
+
+    $("btn-sys-reboot").addEventListener("click", (e) => triggerSystemPower("reboot", e.currentTarget));
+    $("btn-sys-shutdown").addEventListener("click", (e) => triggerSystemPower("shutdown", e.currentTarget));
 
     initSelectorsFromState();
   </script>

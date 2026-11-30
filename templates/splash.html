@@ -268,7 +268,10 @@
         <div class="target-text">
           Starte <strong id="el-target">{{ info.target_url }}</strong> in <strong id="el-sec">{{ info.splash_seconds }}</strong>&nbsp;s&hellip;
         </div>
-        <button type="button" id="btn-skip">Sofort starten</button>
+        <div style="display:flex; gap:0.65rem; align-items:center;">
+          <button type="button" id="btn-open-ui" style="display:none; border:none; background:#2563eb; color:#fff; border-radius:0.65rem; padding:0.6rem 1.2rem; font-size:0.92rem; font-weight:600; cursor:pointer;">Web-UI &ouml;ffnen</button>
+          <button type="button" id="btn-skip">Sofort starten</button>
+        </div>
       </div>
     </div>
   </div>
@@ -289,6 +292,19 @@
       document.querySelector(".target-text").innerHTML =
         `Schlie&szlig;t automatisch in <strong id="el-sec">${totalSeconds}</strong>&nbsp;s&hellip;`;
       document.getElementById("btn-skip").textContent = "Schließen";
+      const uiBtn = document.getElementById("btn-open-ui");
+      uiBtn.style.display = "inline-block";
+      uiBtn.addEventListener("click", async () => {
+        redirected = true;
+        try {
+          await fetch("/api/local-ui", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "open" }),
+          });
+        } catch (_) {}
+        window.close();
+      });
     }
 
     async function launchTarget() {

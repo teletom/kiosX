@@ -16,6 +16,7 @@ import sys
 import tempfile
 import time
 import tkinter as tk
+import urllib.request
 
 
 def build_qr_png(url: str) -> str | None:
@@ -61,6 +62,7 @@ def main() -> int:
     tailscale_url = str(info.get("tailscale_url") or "")
     config_url = str(info.get("config_url") or lan_url or mdns_url or "")
     version_display = str(info.get("version_display") or "")
+    port = int(info.get("port") or 8080)
 
     qr_path = build_qr_png(config_url)
 
@@ -190,16 +192,69 @@ def main() -> int:
         except Exception:
             qr_photo = None
 
-    # Fusszeile: Countdown-Balken + Hinweis
+    # Fusszeile: Countdown-Balken + Touch-Buttons ("Web-UI oeffnen" & "Schliessen")
     footer = tk.Frame(card, bg=bg_card)
     footer.pack(fill="x", pady=(14, 0))
 
     bar_bg = tk.Canvas(footer, height=8, bg="#1e293b", highlightthickness=0)
-    bar_bg.pack(fill="x", pady=(0, 8))
+    bar_bg.pack(fill="x", pady=(0, 10))
+
+    btn_row = tk.Frame(footer, bg=bg_card)
+    btn_row.pack(fill="x", pady=(0, 8))
+
+    def close_overlay(_event=None) -> None:
+        try:
+            root.destroy()
+        except Exception:
+            pass
+
+    def open_local_web_ui() -> None:
+        try:
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/local-ui",
+                data=b'{"action":"open"}',
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=3):
+                pass
+        except Exception:
+            pass
+        close_overlay()
+
+    tk.Button(
+        btn_row,
+        text="Web-UI öffnen",
+        command=open_local_web_ui,
+        font=("DejaVu Sans", 12, "bold"),
+        bg=accent,
+        fg="#ffffff",
+        activebackground="#1d4ed8",
+        activeforeground="#ffffff",
+        relief="flat",
+        padx=22,
+        pady=10,
+        cursor="hand2",
+    ).pack(side="left")
+
+    tk.Button(
+        btn_row,
+        text="Schließen",
+        command=close_overlay,
+        font=("DejaVu Sans", 12, "bold"),
+        bg="#334155",
+        fg="#f8fafc",
+        activebackground="#475569",
+        activeforeground="#ffffff",
+        relief="flat",
+        padx=18,
+        pady=10,
+        cursor="hand2",
+    ).pack(side="right")
 
     status_lbl = tk.Label(
         footer,
-        text=f"Schliesst automatisch in {duration} s  ·  Tippen zum Schliessen",
+        text=f"Schließt automatisch in {duration} s",
         font=("DejaVu Sans", 10),
         fg=fg_muted,
         bg=bg_card,
@@ -217,14 +272,6 @@ def main() -> int:
     root.lift()
     root.focus_force()
 
-    def close_overlay(_event=None) -> None:
-        try:
-            root.destroy()
-        except Exception:
-            pass
-
-    # Klick / Touch irgendwo auf der Karte oder Escape schliesst das Overlay sofort
-    root.bind("<Button-1>", close_overlay)
     root.bind("<Escape>", close_overlay)
 
     start_ts = time.monotonic()
@@ -238,7 +285,7 @@ def main() -> int:
             bar_bg.delete("all")
             bar_bg.create_rectangle(0, 0, fill_w, 8, fill="#38bdf8", outline="")
         sec_ceil = int(remaining + 0.99)
-        status_lbl.config(text=f"Schliesst automatisch in {sec_ceil} s  ·  Tippen zum Schliessen")
+        status_lbl.config(text=f"Schließt automatisch in {sec_ceil} s")
         if remaining <= 0:
             close_overlay()
             return

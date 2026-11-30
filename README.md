@@ -45,7 +45,7 @@ Systemstart (Ubuntu Server minimized)
 ### Repository (`/opt/kiosX`)
 ```text
 /opt/kiosX/
-├── VERSION                    # Semantische Versionsnummer (aktuell 1.3.2)
+├── VERSION                    # Semantische Versionsnummer (aktuell 1.4.0)
 ├── install.sh                 # Idempotentes Installations- & Update-Skript
 ├── kiosx                      # SSH-faehiges CLI-Tool (verlinkt als /usr/local/bin/kiosx)
 ├── kiosk-watchdog.sh          # Chromium-Watchdog-Schleife (POSIX sh, Pause-Flag-faehig)
@@ -225,7 +225,9 @@ Alle Hardware-Aufrufe laufen mit `LC_ALL=C`, `DISPLAY=:0`, `XAUTHORITY` und `XDG
 | `POST /touch-test` | Oeffnet/schliesst das Touch-Test-Vollbildfenster (`{"action": "toggle"\|"start"\|"stop"}`) |
 | `POST /restart-browser` | Hebt eventuelle `kiosx stop`-Pause auf und beendet Chromium fuer sauberen Watchdog-Neustart |
 | `POST /api/display-power` | Manuelles Ein-/Ausschalten oder Zeitplan-Automatik (`{"action": "on"\|"off"\|"auto", "target": "both"\|"primary"\|"secondary"}`) |
-| `POST /api/identify` | Blendet Kiosk-ID, IPs & QR-Code fuer N Sekunden (Standard 10 s) per Tkinter-Overlay (oder Chromium-Fallback) ein – ohne Browser-Neustart |
+| `POST /api/identify` | Blendet Kiosk-ID, IPs, QR-Code & Button „Web-UI oeffnen“ fuer N Sekunden (Standard 10 s) ein – ohne Browser-Neustart |
+| `POST /api/local-ui` | Oeffnet oder schliesst die Web-UI direkt am Kiosk-Bildschirm (`{"action": "open"\|"close"}`, inkl. „Zurueck zum Kiosk“-Button) |
+| `POST /api/system-power` | Fuehrt System-Neustart (`reboot`) oder Herunterfahren (`shutdown`) per minimalem sudoers-Eintrag aus |
 | `GET/POST /login`, `POST /logout` | PIN-Anmeldung (`050477`) fuer LAN/WLAN-Zugriffe (Localhost & Tailscale ohne Code; Brute-Force-Sperre nach 5 Fehlversuchen) |
 | `GET /api/update/check` | Prueft per `git fetch origin` auf neue Versionen/Commits inkl. Changelog |
 | `POST /api/update/apply` | Fuehrt `git pull --ff-only` aus und startet im Hintergrund `kiosk-ui.service` (oder `install.sh --skip-netplan`, falls `install.sh` geaendert wurde) neu |
@@ -262,7 +264,7 @@ kiosx update [--skip-netplan]   # git pull --ff-only && sudo bash install.sh
 - **LAN/WLAN-PIN-Schutz:** Zugriffe aus dem lokalen LAN/WLAN erfordern den Zugangscode (Standard `050477`, konfigurierbar in `config.json` unter `auth.lan_pin`) inkl. Brute-Force-Sperre (5 Fehlversuche → 60 s Sperre) und signiertem `HttpOnly`-Session-Cookie (8 h). **Tailscale** (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`) und **Localhost** werden direkt ueber die echte TCP-Gegenstelle (`remote_addr`) ohne Code zugelassen.
 - **Globale Admin-Touch-Geste:** Ein passiver `stdbuf -oL xinput test-xi2 --root`-Listener (inkl. `RawTouchBegin`/`RawButtonPress` + `libX11.XQueryPointer` fuer Vollbild-Chromium) erkennt **4× Oben-Links → 4× Oben-Rechts** (automatisch kompatibel zu jeder Display-Drehung, mit 120 ms Entprellung) und blendet das 10-Sekunden-Info-Overlay ein.
 - **Kein Root im Web-UI:** `kiosk-ui.service` laeuft als unprivilegierter Kiosk-Benutzer.
-- **Eingeschraenkte Update-Rechte:** `/etc/sudoers.d/kiosx-updater` (`0440`, `visudo`-geprueft) erlaubt passwortlos ausschliesslich `systemctl restart kiosk-ui.service` und `bash /opt/kiosX/install.sh --skip-netplan`.
+- **Eingeschraenkte Update- & Power-Rechte:** `/etc/sudoers.d/kiosx-updater` (`0440`, `visudo`-geprueft) erlaubt passwortlos ausschliesslich `systemctl restart kiosk-ui.service`, `systemctl reboot`, `systemctl poweroff` und `bash /opt/kiosX/install.sh --skip-netplan`.
 - **Snap-Confinement:** Profilverzeichnisse fuer Snap-Chromium liegen unter `~/snap/chromium/common/kiosx-profile` bzw. `~/snap/chromium/common/kiosx-touch-test` (nicht in gesperrten Dot-Verzeichnissen).
 - **Geschuetzte Credentials:** `/etc/netplan/50-kiosx-network.yaml` und `~/.git-credentials` erhalten strikt `chmod 0600`.
 - **URL-Validierung:** `app.py` blockiert unzulaessige Schemes (`javascript:`, `data:`, `file://` bei Wallpapers) und begrenzt Wallpaper-Downloads auf gueltige Bild-Header bis max. 15 MB.

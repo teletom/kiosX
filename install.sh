@@ -267,17 +267,17 @@ fi
 ln -sfn "${REPO_DIR}/kiosx" /usr/local/bin/kiosx
 ok "CLI-Befehl 'kiosx' unter /usr/local/bin/kiosx verknuepft."
 
-# Minimal-Rechte fuer Web-UI-Updates (nur genau 2 definierte Befehle, kein generelles sudo)
+# Minimal-Rechte fuer Web-UI-Updates & System-Steuerung (nur genau definierte Befehle, kein generelles sudo)
 if [[ -d /etc/sudoers.d ]]; then
     SUDOERS_TMP="$(mktemp)"
     cat > "${SUDOERS_TMP}" <<EOF
-# kiosX Web-UI Update-Berechtigungen (automatisch erstellt von install.sh)
-${KIOSK_USER} ALL=(root) NOPASSWD: /usr/bin/systemctl restart ${SERVICE_NAME}, /usr/bin/bash ${REPO_DIR}/install.sh --skip-netplan
+# kiosX Web-UI Update- & Power-Berechtigungen (automatisch erstellt von install.sh)
+${KIOSK_USER} ALL=(root) NOPASSWD: /usr/bin/systemctl restart ${SERVICE_NAME}, /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/bash ${REPO_DIR}/install.sh --skip-netplan
 EOF
     chmod 0440 "${SUDOERS_TMP}"
     if ! command -v visudo &>/dev/null || visudo -cf "${SUDOERS_TMP}" >/dev/null 2>&1; then
         install -m 0440 -o root -g root "${SUDOERS_TMP}" /etc/sudoers.d/kiosx-updater
-        ok "Update-Berechtigungen unter /etc/sudoers.d/kiosx-updater eingerichtet."
+        ok "Update- & Power-Berechtigungen unter /etc/sudoers.d/kiosx-updater eingerichtet."
     else
         warn "visudo-Pruefung fehlgeschlagen – /etc/sudoers.d/kiosx-updater wurde nicht geschrieben."
     fi

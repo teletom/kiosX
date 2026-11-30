@@ -574,6 +574,8 @@ ${C_BOLD}Befehle:${C_RESET}
                           Steuert den Web-UI systemd-Dienst (${SERVICE_NAME})
   logs [ui|browser|apply] Zeigt Logs von Web-UI, Chromium oder kiosk-apply.sh
   update [--skip-netplan] Holt Updates per git pull und fuehrt install.sh aus
+  reboot                  Startet den Kiosk-Rechner neu
+  shutdown                Faehrt den Kiosk-Rechner herunter
   help                    Zeigt diese Hilfe an
 EOF
 }
@@ -595,6 +597,8 @@ case "${COMMAND}" in
     ui)                  cmd_ui "${1:-status}" ;;
     logs|log)            cmd_logs "${1:-ui}" ;;
     update)              cmd_update "$@" ;;
+    reboot)              run_systemctl reboot ;;
+    shutdown|poweroff)   run_systemctl poweroff ;;
     -h|--help|help)      usage ;;
     *)
         err "Unbekannter Befehl: ${COMMAND}"
