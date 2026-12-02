@@ -36,7 +36,7 @@ Systemstart (Ubuntu Server minimized)
 | **Browser** | `chromium` (nativ via apt oder Ubuntu Snap inkl. `camera` & `audio-record` Plugs) |
 | **Audio** | `pipewire`, `wireplumber`, `pipewire-pulse`, `pipewire-alsa`, `pulseaudio-utils`, `alsa-utils` |
 | **Netzwerk & Discovery** | `systemd-networkd` (Netplan), `wpasupplicant`, `avahi-daemon`, `avahi-utils` |
-| **Backend & Web-UI** | Python 3, `python3-flask`, Pico CSS v2, `jq`, `qrencode`, `curl` |
+| **Backend & Web-UI** | Python 3, `python3-flask`, `python3-tk` (Overlay), Pico CSS v2, `jq`, `qrencode`, `curl` |
 
 ---
 
@@ -51,10 +51,10 @@ Systemstart (Ubuntu Server minimized)
 ├── kiosk-watchdog.sh          # Chromium-Watchdog-Schleife (POSIX sh, Pause-Flag-faehig)
 ├── kiosk-overlay.py           # Natives X11/Tkinter Info-Overlay (10s, QR-Code, < 100ms)
 ├── kiosk-apply.sh             # Live-Applier fuer xrandr, feh, xinput & pactl
-├── app.py                     # Flask-Backend, Hardware-Parser, Zeitplan, Z-Geste, LAN-PIN & Updater
+├── app.py                     # Flask-Backend, Hardware-Parser, Zeitplan, 4x-OL/OR-Geste, LAN-PIN & Updater
 ├── wifi.conf                  # Standard-WLAN-Netzwerke (SSID=PASSWORT) fuer Netplan
 ├── templates/
-│   ├── index.html             # Web-UI (Pico CSS v2, einklappbare Bloecke)
+│   ├── index.html             # Web-UI (Pico CSS v2, einklappbare Bloecke & Kiosk-Touch-Tastatur)
 │   ├── login.html             # PIN-Login-Seite fuer LAN/WLAN-Zugriffe
 │   ├── splash.html            # Start-Anzeige mit Kiosk-ID, IP, mDNS, Tailscale & QR-Code
 │   └── touch_test.html        # Vollbild-Touch-Ecken-Test mit Koordinatenanzeige
@@ -67,11 +67,12 @@ Systemstart (Ubuntu Server minimized)
 |---|---|---|
 | `/etc/kiosk/config.json` | `<user>:<user>` `0664` | Persistente Kiosk-Konfiguration (atomar geschrieben) |
 | `/etc/kiosk/wallpaper.jpg` | `<user>:<user>` `0664` | Lokales Hintergrundbild (offline-faehig fuer X11 & `/splash`) |
+| `/etc/kiosk/.flask_secret` | `<user>:<user>` `0600` | Persistenter Session-Schluessel fuer LAN-PIN-Anmeldungen |
 | `/etc/kiosk/netplan-backup-*` | `root:root` `0700` | Automatische Backups vor Netplan-Aenderungen |
 | `/etc/netplan/50-kiosx-network.yaml` | `root:root` `0600` | Hardware-unabhaengige Ethernet- & WLAN-Konfiguration |
 | `/etc/systemd/system/kiosk-ui.service` | `root:root` `0644` | systemd-Unit fuer `app.py` (Port `8080`) |
 | `/etc/systemd/system/getty@tty1.service.d/autologin.conf` | `root:root` `0644` | Autologin des Kiosk-Benutzers auf `tty1` |
-| `/etc/sudoers.d/kiosx-updater` | `root:root` `0440` | Minimalrechte fuer Web-UI-Updates (`visudo`-geprueft) |
+| `/etc/sudoers.d/kiosx-updater` | `root:root` `0440` | Minimalrechte fuer Web-UI-Updates, Reboot & Shutdown (`visudo`-geprueft) |
 | `/etc/avahi/services/kiosx.service` | `root:root` `0644` | mDNS-Service-Ankuendigung (`_http._tcp`, TXT `id=<ID>`) |
 | `/usr/local/bin/kiosx` | Symlink | Globales CLI → `/opt/kiosX/kiosx` |
 | `~/.bash_profile` & `~/.xinitrc` | `<user>:<user>` | Automatischer `startx`-Start ausschliesslich auf `/dev/tty1` |
@@ -80,6 +81,8 @@ Systemstart (Ubuntu Server minimized)
 | `/run/user/<UID>/kiosx-browser.paused` | `<user>:<user>` | Laufzeit-Pause-Flag fuer `kiosx stop` (nach Reboot automatisch weg) |
 | `/run/user/<UID>/kiosx-watchdog.pid` | `<user>:<user>` | PID-Lockfile gegen doppelte Watchdog-Instanzen |
 | `/run/user/<UID>/kiosx-touch-test.pid` | `<user>:<user>` | PID des aktiven Touch-Test-Vollbildfensters |
+| `/run/user/<UID>/kiosx-identify.pid` | `<user>:<user>` | PID des aktiven 10s-Info-Overlays (`kiosk-overlay.py` / Fallback) |
+| `/run/user/<UID>/kiosx-local-ui.pid` | `<user>:<user>` | PID des lokal am Kiosk geoeffneten Web-UI-Fensters (`?local_ui=1`) |
 | `/tmp/kiosx-apply.log`, `/tmp/kiosx-chromium.log`, `/tmp/kiosx-update.log` | `<user>` / `root` | Laufzeit- und Update-Logs |
 
 ---
@@ -94,6 +97,10 @@ Die Datei wird von `app.py` ueber `NamedTemporaryFile` + `fsync` + `os.replace` 
   "url": "https://example.com",
   "splash_seconds": 15,
   "wallpaper_url": "https://images.unsplash.com/photo-1493606278519-11aa9f86e40a?auto=format&fit=crop&w=1920&q=85",
+  "gesture_enabled": true,
+  "auth": {
+    "lan_pin": "050477"
+  },
   "display": {
     "primary_output": "HDMI-2",
     "resolution": "1920x1080",
@@ -109,6 +116,13 @@ Die Datei wird von `app.py` ueber `NamedTemporaryFile` + `fsync` + `os.replace` 
     "card": "alsa_card.pci-0000_00_1f.3",
     "profile": "output:hdmi-stereo",
     "volume": 75
+  },
+  "schedule": {
+    "enabled": false,
+    "timezone": "Europe/Vienna",
+    "scope": "both",
+    "primary": { "preset": "inhouse", "days": { "mon": { "enabled": true, "start": "07:15", "end": "16:45" } } },
+    "secondary": { "preset": "inhouse", "days": { "mon": { "enabled": true, "start": "07:15", "end": "16:45" } } }
   }
 }
 ```
@@ -119,6 +133,8 @@ Die Datei wird von `app.py` ueber `NamedTemporaryFile` + `fsync` + `os.replace` 
 | `url` | Ziel-URL (`http://`, `https://` oder `file://`) |
 | `splash_seconds` | `0`–`120` Sekunden (`0` deaktiviert `/splash`) |
 | `wallpaper_url` | Optionale `http(s)://`-Bild-URL (JPEG/PNG/WebP, max. 15 MB); wird lokal unter `/etc/kiosk/wallpaper.jpg` gespeichert |
+| `gesture_enabled` | `true`/`false` – aktiviert die globale Admin-Touch-Geste (`4× Oben-Links → 4× Oben-Rechts`) |
+| `auth.lan_pin` | Zugangscode (4–32 Zeichen, Standard `"050477"`) fuer Zugriffe aus dem LAN/WLAN (Tailscale & Localhost ohne Code) |
 | `display.primary_output` | `xrandr`-Ausgang (z. B. `HDMI-1`, `DP-1`) oder `""` (Auto-Fallback auf ersten verbundenen Monitor) |
 | `display.resolution` | `"auto"` oder `<Breite>x<Hoehe>` (z. B. `"1920x1080"`) |
 | `display.rotation` | `"normal"`, `"right"`, `"inverted"`, `"left"` |
@@ -139,7 +155,7 @@ Die Datei wird von `app.py` ueber `NamedTemporaryFile` + `fsync` + `os.replace` 
 - **Messe:** Mo–So `08:00–18:00`
 - **Eigener Zeitplan:** Frei pro Wochentag (auch Über-Mitternacht-Fenster wie `22:00–06:00` werden unterstützt)
 
-> Beim Übergang in den Standby wird Touch (`xinput disable`) gesperrt und Audio stummgeschaltet; beim Wiedereinschalten wird nach `xset dpms force on` automatisch `kiosk-apply.sh` ausgeführt, sodass Auflösung, Drehung, Wallpaper, Touch-Kalibrierung und Audio-Lautstärke vollständig wiederhergestellt werden.
+> Beim Übergang in den Standby wird Touch (`xinput disable`) gesperrt und Audio stummgeschaltet; beim Wiedereinschalten wird nach `xset dpms force on` automatisch `kiosk-apply.sh` ausgeführt – inkl. Erkennung von `[floating slave]`-Touch-Geräten (`xinput enable` + `reattach`), sodass Auflösung, Drehung, Wallpaper, Touch-Kalibrierung und Audio-Lautstärke vollständig wiederhergestellt werden.
 
 ---
 
@@ -177,6 +193,7 @@ sudo reboot
 - **Ubuntu `universe` & Mirror-Resilienz:** Aktiviert `universe` bei Bedarf automatisch und wiederholt `apt-get install` bis zu 3× (`Acquire::Retries=3` + `apt-get update`), um kurzzeitige Mirror-Sync-404s abzufangen.
 - **Snap-Chromium-Bootstrap:** Prueft auf natives apt-`chromium`; auf Ubuntu Server wird bei Bedarf `snapd` installiert, auf `snap wait system seed.loaded` gewartet, `chromium-browser`/Snap installiert und `chromium:camera` sowie `chromium:audio-record` explizit verbunden.
 - **Hardware-unabhaengiges Netplan:** Ethernet nutzt Wildcards (`en*`, `eth*`, `route-metric: 100`, `optional: true`). WLAN-Adapter werden zur Laufzeit ueber `/sys/class/net/*/wireless` erkannt (umgeht den bekannten Netplan-Wildcard-Bug bei `wifis:` mit `systemd-networkd`) und mit `route-metric: 200` + den Netzen aus `wifi.conf` eingetragen. Vor `netplan apply` erfolgt immer ein Backup nach `/etc/kiosk/netplan-backup-*` sowie eine Validierung per `netplan generate` mit automatischem Rollback im Fehlerfall.
+- **Zeitzone (`Europe/Vienna`):** Stellt die System-Zeitzone automatisch auf `Europe/Vienna` um, sofern Ubuntu Server minimized noch auf `Etc/UTC` steht (zusaetzlich rechnet der Python-Scheduler per `zoneinfo.ZoneInfo` immer zeitzonengenau inkl. Sommer-/Winterzeit).
 - **GitHub-Update-Auth:** Erkennt ein Token in der Clone-URL, ueber `--git-token` oder per einmaligem unsichtbarem Prompt, speichert es mit `0600` in `~/.git-credentials`, setzt `credential.helper "store --file=~/.git-credentials"` im Repo und bereinigt eingebettete Tokens aus `.git/config`.
 
 ---
@@ -196,6 +213,13 @@ sudo reboot
 ### Audio (PipeWire)
 - `kiosk-apply.sh` setzt per `pactl set-card-profile` das gewaehlte Profil (z. B. Umschaltung zwischen HDMI-Audio und analogem Line-Out auf derselben Soundkarte), ermittelt nach kurzer Wartezeit den neu erzeugten Sink, setzt ihn als `@DEFAULT_SINK@`, hebt Stummschaltung auf und setzt die Lautstaerke (`0–100 %`).
 - `POST /test-audio` generiert on-the-fly eine 1,2 s Stereo-WAV-Datei (Links 440 Hz, Rechts 554 Hz, Stereo 659 Hz) fuer `paplay` direkt ueber den aktiven PipeWire-Sink (Fallback: `speaker-test -t wav -c 2 -l 1`).
+
+### Lokale Kiosk-Bedienung & Touch-Tastatur (`?local_ui=1`)
+- Ueber die Admin-Touch-Geste (`4× Oben-Links → 4× Oben-Rechts`) oeffnet sich das 10-Sekunden-Info-Overlay mit Button **„Web-UI oeffnen“** (`POST /api/local-ui`).
+- Die lokale Web-UI laeuft in einem separaten Vollbild-Fenster ueber dem unberuehrten Kiosk-Browser und zeigt oben im Header:
+  - **„← Zurueck zum Kiosk“** (schliesst die lokale Web-UI sofort wieder),
+  - **`⌨ Tastatur`** (schaltet die eingebaute **QWERTZ-Touch-Tastatur** inkl. `https://`, Umlauten und Zahlen/URL-Symbolen ein/aus; klappt bei Fokus auf Text-/URL-/Passwort-/Zahlenfelder automatisch auf).
+- Am **Smartphone** und **Desktop** ist `?local_ui=1` nicht gesetzt – dort bleibt die eingebaute Touch-Tastatur komplett unsichtbar und deaktiviert, sodass iOS/Android wie gewohnt ihre System-Tastatur nutzen.
 
 ### USB-Webcams & Mikrofone
 - `kiosk-watchdog.sh` startet Chromium mit `--use-fake-ui-for-media-stream` und `--autoplay-policy=no-user-gesture-required` → Kamera-/Mikrofon-Zugriffe auf HTTPS-Kiosk-Seiten benoetigen keinen manuellen Klick auf „Zulassen“.
@@ -255,6 +279,8 @@ kiosx version                   # Installierte kiosX-Version, Git-Commit & Branc
 kiosx ui start|stop|restart|status
 kiosx logs ui|browser|apply     # Live-Logs von Web-UI, Chromium oder kiosk-apply.sh
 kiosx update [--skip-netplan]   # git pull --ff-only && sudo bash install.sh
+kiosx reboot                    # Kiosk-Rechner sauber neu starten
+kiosx shutdown                  # Kiosk-Rechner sauber herunterfahren
 ```
 
 ---
@@ -265,8 +291,8 @@ kiosx update [--skip-netplan]   # git pull --ff-only && sudo bash install.sh
 - **Globale Admin-Touch-Geste:** Ein passiver `stdbuf -oL xinput test-xi2 --root`-Listener (inkl. `RawTouchBegin`/`RawButtonPress` + `libX11.XQueryPointer` fuer Vollbild-Chromium) erkennt **4× Oben-Links → 4× Oben-Rechts** (automatisch kompatibel zu jeder Display-Drehung, mit 120 ms Entprellung) und blendet das 10-Sekunden-Info-Overlay ein.
 - **Kein Root im Web-UI:** `kiosk-ui.service` laeuft als unprivilegierter Kiosk-Benutzer.
 - **Eingeschraenkte Update- & Power-Rechte:** `/etc/sudoers.d/kiosx-updater` (`0440`, `visudo`-geprueft) erlaubt passwortlos ausschliesslich `systemctl restart kiosk-ui.service`, `systemctl reboot`, `systemctl poweroff` und `bash /opt/kiosX/install.sh --skip-netplan`.
-- **Snap-Confinement:** Profilverzeichnisse fuer Snap-Chromium liegen unter `~/snap/chromium/common/kiosx-profile` bzw. `~/snap/chromium/common/kiosx-touch-test` (nicht in gesperrten Dot-Verzeichnissen).
-- **Geschuetzte Credentials:** `/etc/netplan/50-kiosx-network.yaml` und `~/.git-credentials` erhalten strikt `chmod 0600`.
+- **Snap-Confinement:** Profilverzeichnisse fuer Snap-Chromium liegen unter `~/snap/chromium/common/` (`kiosx-profile`, `kiosx-touch-test`, `kiosx-overlay`, `kiosx-local-ui`) statt in gesperrten Dot-Verzeichnissen.
+- **Geschuetzte Credentials & Secrets:** `/etc/netplan/50-kiosx-network.yaml`, `/etc/kiosk/.flask_secret` und `~/.git-credentials` erhalten strikt `chmod 0600`.
 - **URL-Validierung:** `app.py` blockiert unzulaessige Schemes (`javascript:`, `data:`, `file://` bei Wallpapers) und begrenzt Wallpaper-Downloads auf gueltige Bild-Header bis max. 15 MB.
 
 ---
