@@ -23,9 +23,11 @@ Systemstart (Ubuntu Server minimized)
                           ├── feh --bg-fill /etc/kiosk/wallpaper.jpg
                           ├── /opt/kiosX/kiosk-apply.sh (xrandr, feh, xinput, pactl)
                           └── /opt/kiosX/kiosk-watchdog.sh (Endlosschleife)
+                                ├── prueft Modus in config.json ('website' oder 'jukebox')
+                                ├── im Modus 'jukebox': startet /opt/party-jukebox/jukebox start (+ Healthcheck :8000)
                                 ├── pausiert sauber bei kiosx-browser.paused ('kiosx stop')
                                 └── startet Chromium (--kiosk) → http://127.0.0.1:8080/splash
-                                      └── nach N Sekunden → Weiterleitung auf Ziel-URL
+                                      └── nach N Sekunden → Ziel-URL (Website-URL oder http://127.0.0.1:8000/)
 ```
 
 ### Tech-Stack
@@ -45,16 +47,18 @@ Systemstart (Ubuntu Server minimized)
 ### Repository (`/opt/kiosX`)
 ```text
 /opt/kiosX/
-├── VERSION                    # Semantische Versionsnummer (aktuell 1.4.1)
+├── VERSION                    # Semantische Versionsnummer (aktuell 2.0.0)
 ├── install.sh                 # Idempotentes Installations- & Update-Skript
 ├── kiosx                      # SSH-faehiges CLI-Tool (verlinkt als /usr/local/bin/kiosx)
-├── kiosk-watchdog.sh          # Chromium-Watchdog-Schleife (POSIX sh, Pause-Flag-faehig)
+├── kiosk-watchdog.sh          # Chromium-Watchdog-Schleife (POSIX sh, Modus- & Pause-Flag-faehig)
 ├── kiosk-overlay.py           # Natives X11/Tkinter Info-Overlay (10s, QR-Code, < 100ms)
 ├── kiosk-apply.sh             # Live-Applier fuer xrandr, feh, xinput & pactl
-├── app.py                     # Flask-Backend, Hardware-Parser, Zeitplan, 4x-OL/OR-Geste, LAN-PIN & Updater
+├── app.py                     # Flask-Backend, Modus-/App-Manager, Hardware, Zeitplan, 4x-OL/OR-Geste, LAN-PIN & Updater
+├── apps/
+│   └── jukebox-install.sh     # Idempotenter 1-Klick-Installer/Updater fuer teletom/party-jukebox (inkl. /srv/musik)
 ├── wifi.conf                  # Standard-WLAN-Netzwerke (SSID=PASSWORT) fuer Netplan
 ├── templates/
-│   ├── index.html             # Web-UI (Pico CSS v2, einklappbare Bloecke & Kiosk-Touch-Tastatur)
+│   ├── index.html             # 4-Tab-Web-UI (Modus & Apps, Hardware, Zeitplan, System & Sicherheit, Touch-Tastatur)
 │   ├── login.html             # PIN-Login-Seite fuer LAN/WLAN-Zugriffe
 │   ├── splash.html            # Start-Anzeige mit Kiosk-ID, IP, mDNS, Tailscale & QR-Code
 │   └── touch_test.html        # Vollbild-Touch-Ecken-Test mit Koordinatenanzeige
@@ -72,7 +76,10 @@ Systemstart (Ubuntu Server minimized)
 | `/etc/netplan/50-kiosx-network.yaml` | `root:root` `0600` | Hardware-unabhaengige Ethernet- & WLAN-Konfiguration |
 | `/etc/systemd/system/kiosk-ui.service` | `root:root` `0644` | systemd-Unit fuer `app.py` (Port `8080`) |
 | `/etc/systemd/system/getty@tty1.service.d/autologin.conf` | `root:root` `0644` | Autologin des Kiosk-Benutzers auf `tty1` |
-| `/etc/sudoers.d/kiosx-updater` | `root:root` `0440` | Minimalrechte fuer Web-UI-Updates, Reboot & Shutdown (`visudo`-geprueft) |
+| `/etc/sudoers.d/kiosx-updater` | `root:root` `0440` | Minimalrechte fuer Web-UI-Updates, Jukebox-Installer, Reboot & Shutdown (`visudo`-geprueft) |
+| `/opt/party-jukebox` | `<user>:<user>` | Optionale Party-Jukebox-App (per 1-Klick-Installer aus dem Web-UI eingerichtet) |
+| `/srv/musik` | `<user>:<user>` `0775` | Standard-Musikordner fuer Party-Jukebox (vom Installer mit Schreibrechten angelegt) |
+| `/usr/local/bin/jukebox` | Symlink | Globales Jukebox-CLI → `/opt/party-jukebox/jukebox` (wenn installiert) |
 | `/etc/avahi/services/kiosx.service` | `root:root` `0644` | mDNS-Service-Ankuendigung (`_http._tcp`, TXT `id=<ID>`) |
 | `/usr/local/bin/kiosx` | Symlink | Globales CLI → `/opt/kiosX/kiosx` |
 | `~/.bash_profile` & `~/.xinitrc` | `<user>:<user>` | Automatischer `startx`-Start ausschliesslich auf `/dev/tty1` |
@@ -83,7 +90,7 @@ Systemstart (Ubuntu Server minimized)
 | `/run/user/<UID>/kiosx-touch-test.pid` | `<user>:<user>` | PID des aktiven Touch-Test-Vollbildfensters |
 | `/run/user/<UID>/kiosx-identify.pid` | `<user>:<user>` | PID des aktiven 10s-Info-Overlays (`kiosk-overlay.py` / Fallback) |
 | `/run/user/<UID>/kiosx-local-ui.pid` | `<user>:<user>` | PID des lokal am Kiosk geoeffneten Web-UI-Fensters (`?local_ui=1`) |
-| `/tmp/kiosx-apply.log`, `/tmp/kiosx-chromium.log`, `/tmp/kiosx-update.log` | `<user>` / `root` | Laufzeit- und Update-Logs |
+| `/tmp/kiosx-apply.log`, `/tmp/kiosx-chromium.log`, `/tmp/kiosx-update.log`, `/tmp/kiosx-jukebox-install.log` | `<user>` / `root` | Laufzeit-, Update- und App-Installations-Logs |
 
 ---
 
@@ -94,12 +101,21 @@ Die Datei wird von `app.py` ueber `NamedTemporaryFile` + `fsync` + `os.replace` 
 ```json
 {
   "device_id": "525Z",
+  "mode": "website",
   "url": "https://example.com",
   "splash_seconds": 15,
   "wallpaper_url": "https://images.unsplash.com/photo-1493606278519-11aa9f86e40a?auto=format&fit=crop&w=1920&q=85",
   "gesture_enabled": true,
   "auth": {
     "lan_pin": "050477"
+  },
+  "apps": {
+    "jukebox": {
+      "repo_url": "https://github.com/teletom/party-jukebox.git",
+      "install_dir": "/opt/party-jukebox",
+      "music_dir": "/srv/musik",
+      "port": 8000
+    }
   },
   "display": {
     "primary_output": "HDMI-2",
@@ -130,7 +146,9 @@ Die Datei wird von `app.py` ueber `NamedTemporaryFile` + `fsync` + `os.replace` 
 | Feld | Wertebereich / Beschreibung |
 |---|---|
 | `device_id` | 4-stelliger verwechslungssicherer Code (`23456789ABCDEFGHJKMNPQRSTVWXYZ`, ohne `0/O/1/I/L/U`), manuell 2–12 alphanumerische Zeichen |
-| `url` | Ziel-URL (`http://`, `https://` oder `file://`) |
+| `mode` | Aktiver Kiosk-Modus: `"website"` (Standard-URL) oder `"jukebox"` (Party-Jukebox auf `http://127.0.0.1:<port>/`) |
+| `url` | Ziel-URL fuer Modus `"website"` (`http://`, `https://` oder `file://`; bleibt bei Wechsel auf `"jukebox"` erhalten) |
+| `apps.jukebox` | Einstellungen fuer [`party-jukebox`](https://github.com/teletom/party-jukebox): `repo_url`, `install_dir` (`/opt/party-jukebox`), `music_dir` (`/srv/musik`), `port` (`8000`) |
 | `splash_seconds` | `0`–`120` Sekunden (`0` deaktiviert `/splash`) |
 | `wallpaper_url` | Optionale `http(s)://`-Bild-URL (JPEG/PNG/WebP, max. 15 MB); wird lokal unter `/etc/kiosk/wallpaper.jpg` gespeichert |
 | `gesture_enabled` | `true`/`false` – aktiviert die globale Admin-Touch-Geste (`4× Oben-Links → 4× Oben-Rechts`) |
@@ -214,6 +232,16 @@ sudo reboot
 - `kiosk-apply.sh` setzt per `pactl set-card-profile` das gewaehlte Profil (z. B. Umschaltung zwischen HDMI-Audio und analogem Line-Out auf derselben Soundkarte), ermittelt nach kurzer Wartezeit den neu erzeugten Sink, setzt ihn als `@DEFAULT_SINK@`, hebt Stummschaltung auf und setzt die Lautstaerke (`0–100 %`).
 - `POST /test-audio` generiert on-the-fly eine 1,2 s Stereo-WAV-Datei (Links 440 Hz, Rechts 554 Hz, Stereo 659 Hz) fuer `paplay` direkt ueber den aktiven PipeWire-Sink (Fallback: `speaker-test -t wav -c 2 -l 1`).
 
+### Kiosk-Modi, 4-Tab-Web-UI & Party-Jukebox-Integration
+- Die Web-UI (`templates/index.html`) ist in 4 uebersichtliche Tabs gegliedert (**Kiosk-Modus & Apps**, **Hardware**, **Zeitplan**, **System & Sicherheit**; aktiver Tab bleibt im Browser gespeichert).
+- **Modulare Kiosk-Modi (`mode`):**
+  - **`website`:** Zeigt die konfigurierte Ziel-URL im Vollbild-Chromium an.
+  - **`jukebox`:** Integriert [`teletom/party-jukebox`](https://github.com/teletom/party-jukebox) (FastAPI/Uvicorn auf Port `8000`) vollautomatisch in Boot, Watchdog und Web-UI.
+- **1-Klick-Installation & Steuerung im Web-UI:**
+  - `apps/jukebox-install.sh` installiert fehlende Pakete (`ffmpeg`, `git`, `python3-venv`), legt den Musikordner (`/srv/musik`) mit korrekten Schreibrechten (`<user>:<user>`, `0775`) an, klont/aktualisiert `party-jukebox` nach `/opt/party-jukebox`, richtet `.venv` ein, synchronisiert nur `music_dir` & `port` in `/opt/party-jukebox/config.json` und verknuepft `/usr/local/bin/jukebox`.
+  - Live-Status im Web-UI zeigt Installationszustand, Prozess-Status, PID, Laufzeit, geladene Songs/Kategorien & verbundene Clients (`/api/health`), Git-Commit, Direkt-Links (`:8000/`, `:8000/admin`, `:8000/guest`) sowie die letzten 40 Zeilen aus `jukebox.log` inkl. **Live-Follow**-Schalter.
+  - **Automatisches Modus-Management:** Beim Wechsel `website` → `jukebox` wird Party-Jukebox gestartet und Chromium automatisch auf `http://127.0.0.1:8000/` neu geladen. Beim Wechsel `jukebox` → `website` wird Party-Jukebox automatisch sauber gestoppt (`jukebox stop`), um RAM/CPU zu sparen, und Chromium laedt sofort wieder die gespeicherte Website-URL.
+
 ### Lokale Kiosk-Bedienung & Touch-Tastatur (`?local_ui=1`)
 - Ueber die Admin-Touch-Geste (`4× Oben-Links → 4× Oben-Rechts`) oeffnet sich das 10-Sekunden-Info-Overlay mit Button **„Web-UI oeffnen“** (`POST /api/local-ui`).
 - Die lokale Web-UI laeuft in einem separaten Vollbild-Fenster ueber dem unberuehrten Kiosk-Browser und zeigt oben im Header:
@@ -252,6 +280,11 @@ Alle Hardware-Aufrufe laufen mit `LC_ALL=C`, `DISPLAY=:0`, `XAUTHORITY` und `XDG
 | `POST /api/identify` | Blendet Kiosk-ID, IPs, QR-Code & Button „Web-UI oeffnen“ fuer N Sekunden (Standard 10 s) ein – ohne Browser-Neustart |
 | `POST /api/local-ui` | Oeffnet oder schliesst die Web-UI direkt am Kiosk-Bildschirm (`{"action": "open"\|"close"}`, inkl. „Zurueck zum Kiosk“-Button) |
 | `POST /api/system-power` | Fuehrt System-Neustart (`reboot`) oder Herunterfahren (`shutdown`) per minimalem sudoers-Eintrag aus |
+| `GET /api/apps/jukebox/status` | Liefert Installations-, Prozess-, Healthcheck- (`Songs`, `Clients`, `PID`, `Laufzeit`) und Installationsstatus der Party-Jukebox |
+| `POST /api/apps/jukebox/install` | Startet idempotente Installation/Aktualisierung (`apps/jukebox-install.sh`) im Hintergrund; aktiviert & startet optional die Jukebox direkt im Anschluss |
+| `GET /api/apps/jukebox/install-log` | Liefert Live-Installationsstatus und Logausgabe aus `/tmp/kiosx-jukebox-install.log` |
+| `POST /api/apps/jukebox/action` | Fuehrt `start`, `stop` oder `restart` ueber `/opt/party-jukebox/jukebox` aus (inkl. optionalem Browser-Neustart) |
+| `GET /api/apps/jukebox/logs` | Liefert die letzten `lines` Zeilen (Standard `40`, max. `500`) aus `/opt/party-jukebox/jukebox.log` |
 | `GET/POST /login`, `POST /logout` | PIN-Anmeldung (`050477`) fuer LAN/WLAN-Zugriffe (Localhost & Tailscale ohne Code; Brute-Force-Sperre nach 5 Fehlversuchen) |
 | `GET /api/update/check` | Prueft per `git fetch origin` auf neue Versionen/Commits inkl. Changelog |
 | `POST /api/update/apply` | Fuehrt `git pull --ff-only` aus und startet im Hintergrund `kiosk-ui.service` (oder `install.sh --skip-netplan`, falls `install.sh` geaendert wurde) neu |
@@ -271,13 +304,16 @@ kiosx apply                     # Wendet /etc/kiosk/config.json sofort live an (
 kiosx display off               # Monitor sofort in Standby (Touch aus, Audio stumm)
 kiosx display on                # Monitor sofort einschalten (stellt Aufloesung, Touch & Audio wieder her)
 kiosx display auto              # Zurueck zur Zeitplan-Automatik
+kiosx mode                      # Aktuellen Kiosk-Modus anzeigen ('website' oder 'jukebox')
+kiosx mode jukebox              # Auf Party-Jukebox umschalten (startet Jukebox & Browser)
+kiosx mode website              # Auf Website umschalten (stoppt Jukebox & laedt Website-URL)
 kiosx url                       # Aktuelle Kiosk-URL anzeigen
 kiosx url https://example.com   # Neue Kiosk-URL atomar setzen und Browser neu starten
 kiosx id                        # 4-stellige Kiosk-ID & Verbindungs-URLs anzeigen
 kiosx identify [sekunden]       # Kiosk-ID & Infos fuer 10s am Display einblenden (ohne Neustart)
 kiosx version                   # Installierte kiosX-Version, Git-Commit & Branch anzeigen
 kiosx ui start|stop|restart|status
-kiosx logs ui|browser|apply     # Live-Logs von Web-UI, Chromium oder kiosk-apply.sh
+kiosx logs ui|browser|apply|jukebox  # Live-Logs von Web-UI, Chromium, Apply oder Party-Jukebox
 kiosx update [--skip-netplan]   # git pull --ff-only && sudo bash install.sh
 kiosx reboot                    # Kiosk-Rechner sauber neu starten
 kiosx shutdown                  # Kiosk-Rechner sauber herunterfahren
@@ -290,7 +326,7 @@ kiosx shutdown                  # Kiosk-Rechner sauber herunterfahren
 - **LAN/WLAN-PIN-Schutz:** Zugriffe aus dem lokalen LAN/WLAN erfordern den Zugangscode (Standard `050477`, konfigurierbar in `config.json` unter `auth.lan_pin`) inkl. Brute-Force-Sperre (5 Fehlversuche → 60 s Sperre) und signiertem `HttpOnly`-Session-Cookie (8 h). **Tailscale** (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`) und **Localhost** werden direkt ueber die echte TCP-Gegenstelle (`remote_addr`) ohne Code zugelassen.
 - **Globale Admin-Touch-Geste:** Ein passiver `stdbuf -oL xinput test-xi2 --root`-Listener (inkl. `RawTouchBegin`/`RawButtonPress` + `libX11.XQueryPointer` fuer Vollbild-Chromium) erkennt **4× Oben-Links → 4× Oben-Rechts** (automatisch kompatibel zu jeder Display-Drehung, mit 120 ms Entprellung) und blendet das 10-Sekunden-Info-Overlay ein.
 - **Kein Root im Web-UI:** `kiosk-ui.service` laeuft als unprivilegierter Kiosk-Benutzer.
-- **Eingeschraenkte Update- & Power-Rechte:** `/etc/sudoers.d/kiosx-updater` (`0440`, `visudo`-geprueft) erlaubt passwortlos ausschliesslich `systemctl restart kiosk-ui.service`, `systemctl reboot`, `systemctl poweroff` und `bash /opt/kiosX/install.sh --skip-netplan`.
+- **Eingeschraenkte Update-, App- & Power-Rechte:** `/etc/sudoers.d/kiosx-updater` (`0440`, `visudo`-geprueft) erlaubt passwortlos ausschliesslich `systemctl restart kiosk-ui.service`, `systemctl reboot`, `systemctl poweroff`, `bash /opt/kiosX/install.sh --skip-netplan` und `bash /opt/kiosX/apps/jukebox-install.sh`.
 - **Snap-Confinement:** Profilverzeichnisse fuer Snap-Chromium liegen unter `~/snap/chromium/common/` (`kiosx-profile`, `kiosx-touch-test`, `kiosx-overlay`, `kiosx-local-ui`) statt in gesperrten Dot-Verzeichnissen.
 - **Geschuetzte Credentials & Secrets:** `/etc/netplan/50-kiosx-network.yaml`, `/etc/kiosk/.flask_secret` und `~/.git-credentials` erhalten strikt `chmod 0600`.
 - **URL-Validierung:** `app.py` blockiert unzulaessige Schemes (`javascript:`, `data:`, `file://` bei Wallpapers) und begrenzt Wallpaper-Downloads auf gueltige Bild-Header bis max. 15 MB.

@@ -3,8 +3,8 @@
 # kiosX - Chromium Kiosk Watchdog-Schleife (POSIX sh-kompatibel)
 # =============================================================================
 # Wird von Openbox autostart oder 'kiosx start' gestartet.
-# Respektiert die Pause-Flag-Datei ($XDG_RUNTIME_DIR/kiosx-browser.paused),
-# sodass 'kiosx stop' den Browser dauerhaft anhalten kann (Wallpaper sichtbar).
+# Unterstuetzt Kiosk-Modi ('website' | 'jukebox') sowie die Pause-Flag-Datei
+# ($XDG_RUNTIME_DIR/kiosx-browser.paused) fuer 'kiosx stop'.
 # =============================================================================
 
 REPO_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
@@ -16,7 +16,7 @@ export DISPLAY="${DISPLAY:-:0}"
 export XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}"
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 export PULSE_RUNTIME_PATH="${PULSE_RUNTIME_PATH:-${XDG_RUNTIME_DIR}/pulse}"
-export PATH="/snap/bin:$PATH"
+export PATH="/snap/bin:/usr/local/bin:$PATH"
 
 RUNTIME_DIR="${XDG_RUNTIME_DIR}"
 if [ ! -d "${RUNTIME_DIR}" ] || [ ! -w "${RUNTIME_DIR}" ]; then
@@ -79,9 +79,22 @@ while true; do
         feh --no-fehbg --bg-fill "${WALLPAPER_FILE}" >/dev/null 2>&1 || true
     fi
 
+    KIOSK_MODE="$(jq -r '.mode // "website"' "${CONFIG_FILE}" 2>/dev/null || printf '%s' "website")"
     KIOSK_URL="$(jq -r '.url // "https://example.com"' "${CONFIG_FILE}" 2>/dev/null || printf '%s' "https://example.com")"
     if [ -z "${KIOSK_URL}" ] || [ "${KIOSK_URL}" = "null" ]; then
         KIOSK_URL="https://example.com"
+    fi
+
+    # Im Modus 'jukebox' sicherstellen, dass Party-Jukebox laeuft, und auf lokalen Port lenken
+    if [ "${KIOSK_MODE}" = "jukebox" ]; then
+        JB_DIR="$(jq -r '.apps.jukebox.install_dir // "/opt/party-jukebox"' "${CONFIG_FILE}" 2>/dev/null || printf '%s' "/opt/party-jukebox")"
+        JB_PORT="$(jq -r '.apps.jukebox.port // 8000' "${CONFIG_FILE}" 2>/dev/null || printf '%s' "8000")"
+        if [ -x "${JB_DIR}/jukebox" ]; then
+            if ! curl -fsS --max-time 1 "http://127.0.0.1:${JB_PORT}/api/health" >/dev/null 2>&1; then
+                "${JB_DIR}/jukebox" start >/tmp/kiosx-jukebox-boot.log 2>&1 || true
+            fi
+        fi
+        KIOSK_URL="http://127.0.0.1:${JB_PORT}/"
     fi
 
     SPLASH_SEC="$(jq -r '.splash_seconds // 15' "${CONFIG_FILE}" 2>/dev/null || printf '%s' "15")"

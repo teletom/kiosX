@@ -53,6 +53,8 @@ CONFIG_PATH = Path(os.environ.get("KIOSX_CONFIG", "/etc/kiosk/config.json"))
 WALLPAPER_PATH = Path(os.environ.get("KIOSX_WALLPAPER", "/etc/kiosk/wallpaper.jpg"))
 APPLY_SCRIPT = Path(os.environ.get("KIOSX_APPLY_SCRIPT", "/opt/kiosX/kiosk-apply.sh"))
 OVERLAY_SCRIPT = REPO_DIR / "kiosk-overlay.py"
+JUKEBOX_INSTALL_SCRIPT = REPO_DIR / "apps" / "jukebox-install.sh"
+JUKEBOX_INSTALL_LOG = Path("/tmp/kiosx-jukebox-install.log")
 SECRET_KEY_PATH = CONFIG_PATH.parent / ".flask_secret"
 LISTEN_HOST = os.environ.get("KIOSX_HOST", "0.0.0.0")
 LISTEN_PORT = int(os.environ.get("KIOSX_PORT", "8080"))
@@ -101,6 +103,7 @@ DEVICE_ID_ALPHABET = "23456789ABCDEFGHJKMNPQRSTVWXYZ"
 DEVICE_ID_LENGTH = 4
 MAX_WALLPAPER_BYTES = 15 * 1024 * 1024  # 15 MB
 
+VALID_KIOSK_MODES = ("website", "jukebox")
 VALID_DISPLAY_ROTATIONS = ("normal", "right", "inverted", "left")
 VALID_SECONDARY_MODES = ("off", "right", "left", "mirror")
 VALID_TOUCH_ROTATIONS = ("auto", "90", "180", "270")
@@ -164,12 +167,21 @@ TOUCH_NAME_REGEX = re.compile(
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "device_id": "",
+    "mode": "website",
     "url": "https://example.com",
     "splash_seconds": 15,
     "wallpaper_url": DEFAULT_WALLPAPER_URL,
     "gesture_enabled": True,
     "auth": {
         "lan_pin": DEFAULT_LAN_PIN,
+    },
+    "apps": {
+        "jukebox": {
+            "repo_url": "https://github.com/teletom/party-jukebox.git",
+            "install_dir": "/opt/party-jukebox",
+            "music_dir": "/srv/musik",
+            "port": 8000,
+        },
     },
     "display": {
         "primary_output": "",
@@ -747,8 +759,26 @@ def merge_defaults(raw: dict[str, Any] | None) -> dict[str, Any]:
     if isinstance(raw.get("device_id"), str):
         cfg["device_id"] = normalize_device_id(raw["device_id"])
 
+    mode_val = str(raw.get("mode") or "").strip().lower()
+    if mode_val in VALID_KIOSK_MODES:
+        cfg["mode"] = mode_val
+
     if isinstance(raw.get("url"), str) and raw["url"].strip():
         cfg["url"] = raw["url"].strip()
+
+    raw_apps = raw.get("apps")
+    if isinstance(raw_apps, dict):
+        raw_jb = raw_apps.get("jukebox")
+        if isinstance(raw_jb, dict):
+            jb_cfg = cfg["apps"]["jukebox"]
+            for key in ("repo_url", "install_dir", "music_dir"):
+                if isinstance(raw_jb.get(key), str) and raw_jb[key].strip():
+                    jb_cfg[key] = raw_jb[key].strip()
+            if "port" in raw_jb and raw_jb["port"] is not None:
+                try:
+                    jb_cfg["port"] = max(1024, min(65535, int(raw_jb["port"])))
+                except (TypeError, ValueError):
+                    jb_cfg["port"] = 8000
 
     if "splash_seconds" in raw and raw["splash_seconds"] is not None:
         try:
@@ -969,6 +999,37 @@ def validate_and_normalize_payload(
                     if not re.match(r"^([01]\d|2[0-3]):[0-5]\d$", val):
                         return None, f"Ungueltige Uhrzeit ({DAY_LABELS_DE[day_key]} {field}): '{val}'"
                     d[field] = val
+
+    # Kiosk-Modus & App-Konfiguration (z. B. Party-Jukebox) validieren
+    if "mode" in payload:
+        mode_val = str(payload.get("mode") or "website").strip().lower()
+        if mode_val not in VALID_KIOSK_MODES:
+            return None, f"Ungueltiger Kiosk-Modus: {mode_val}"
+        cfg["mode"] = mode_val
+    elif existing_config and existing_config.get("mode") in VALID_KIOSK_MODES:
+        cfg["mode"] = existing_config["mode"]
+
+    if "apps" not in payload and existing_config and isinstance(existing_config.get("apps"), dict):
+        cfg["apps"] = merge_defaults({"apps": existing_config["apps"]})["apps"]
+    else:
+        jb_cfg = cfg["apps"]["jukebox"]
+        jb_dir = str(jb_cfg.get("install_dir") or "/opt/party-jukebox").strip()
+        if not jb_dir.startswith(("/opt/", "/srv/", "/home/")):
+            return None, "Jukebox-Installationspfad muss unter /opt/, /srv/ oder /home/ liegen."
+        jb_cfg["install_dir"] = jb_dir
+
+        music_dir = str(jb_cfg.get("music_dir") or "/srv/musik").strip()
+        if not music_dir.startswith("/"):
+            return None, "Musikordner muss ein absoluter Pfad sein (z. B. /srv/musik)."
+        jb_cfg["music_dir"] = music_dir
+
+        try:
+            jb_port = int(jb_cfg.get("port", 8000))
+            if not (1024 <= jb_port <= 65535) or jb_port == LISTEN_PORT:
+                return None, f"Jukebox-Port muss zwischen 1024 und 65535 liegen (und != {LISTEN_PORT})."
+            jb_cfg["port"] = jb_port
+        except (TypeError, ValueError):
+            return None, "Jukebox-Port muss eine gueltige Portnummer sein."
 
     # Touch-Geste (Z-Muster) & LAN-PIN validieren
     if "gesture_enabled" in payload:
@@ -1475,6 +1536,336 @@ def get_version_info() -> dict[str, str]:
     }
 
 
+def get_effective_target_url(cfg: dict[str, Any]) -> str:
+    """Liefert je nach aktivem Kiosk-Modus die effektive Ziel-URL fuer Chromium und /splash."""
+    if cfg.get("mode") == "jukebox":
+        jb_port = int(((cfg.get("apps") or {}).get("jukebox") or {}).get("port", 8000))
+        return f"http://127.0.0.1:{jb_port}/"
+    return str(cfg.get("url") or "https://example.com")
+
+
+def restart_kiosk_browser_now() -> bool:
+    """Beendet den laufenden Haupt-Chromium-Kiosk sauber, sodass der Watchdog ihn neu startet."""
+    stop_touch_test()
+    (get_runtime_dir() / "kiosx-browser.paused").unlink(missing_ok=True)
+
+    patterns = ["kiosx-profile", "kiosx-chromium"]
+    signalled = False
+    for pattern in patterns:
+        res = run_cmd(["pkill", "-TERM", "-f", pattern], timeout=4)
+        if res.returncode == 0:
+            signalled = True
+
+    if not signalled:
+        uid = str(os.getuid())
+        for proc_name in ("chromium", "chromium-browser", "chrome"):
+            res = run_cmd(["pkill", "-TERM", "-u", uid, "-x", proc_name], timeout=4)
+            if res.returncode == 0:
+                signalled = True
+
+    if signalled:
+        time.sleep(1.0)
+        for pattern in patterns:
+            run_cmd(["pkill", "-KILL", "-f", pattern], timeout=3)
+    return signalled
+
+
+# ---------------------------------------------------------------------------
+# App-Manager: Party-Jukebox (https://github.com/teletom/party-jukebox)
+# ---------------------------------------------------------------------------
+class JukeboxManager:
+    """Verwaltet Installation, Status, Healthcheck, Steuerung & Logs von party-jukebox."""
+
+    def __init__(self) -> None:
+        self._install_lock = threading.Lock()
+        self._install_state: str = "idle"  # idle | running | done | failed
+        self._install_message: str = ""
+        self._install_started_at: float = 0.0
+
+    def _paths(self, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+        cfg = cfg or load_config(ensure_id=False)
+        jb = (cfg.get("apps") or {}).get("jukebox") or {}
+        install_dir = Path(str(jb.get("install_dir") or "/opt/party-jukebox"))
+        return {
+            "repo_url": str(jb.get("repo_url") or "https://github.com/teletom/party-jukebox.git"),
+            "install_dir": install_dir,
+            "music_dir": str(jb.get("music_dir") or "/srv/musik"),
+            "port": int(jb.get("port") or 8000),
+            "cli": install_dir / "jukebox",
+            "uvicorn": install_dir / ".venv" / "bin" / "uvicorn",
+            "pid_file": install_dir / ".jukebox.pid",
+            "log_file": install_dir / "jukebox.log",
+            "jb_config": install_dir / "config.json",
+        }
+
+    def is_installed(self, cfg: dict[str, Any] | None = None) -> bool:
+        p = self._paths(cfg)
+        return p["cli"].is_file() and os.access(p["cli"], os.X_OK) and p["uvicorn"].is_file()
+
+    def _find_pids(self, p: dict[str, Any]) -> list[int]:
+        pids: list[int] = []
+        if p["pid_file"].is_file():
+            try:
+                pid = int(p["pid_file"].read_text(encoding="utf-8").strip())
+                if is_pid_alive(pid):
+                    pids.append(pid)
+            except (OSError, ValueError):
+                pass
+        res = run_cmd(["pgrep", "-f", "[u]vicorn app.main:app"], timeout=3)
+        if res.returncode == 0:
+            for line in res.stdout.splitlines():
+                line = line.strip()
+                if line.isdigit():
+                    pid = int(line)
+                    if pid not in pids and is_pid_alive(pid):
+                        pids.append(pid)
+        return pids
+
+    def _fetch_health(self, port: int) -> dict[str, Any] | None:
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=2.0) as resp:
+                if resp.status == 200:
+                    return json.loads(resp.read().decode("utf-8"))
+        except Exception:
+            pass
+        return None
+
+    def get_status(self, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+        cfg = cfg or load_config(ensure_id=False)
+        p = self._paths(cfg)
+        installed = self.is_installed(cfg)
+        pids = self._find_pids(p) if installed else []
+        running = len(pids) > 0
+        uptime = ""
+        if running:
+            ps_res = run_cmd(["ps", "-o", "etime=", "-p", str(pids[0])], timeout=3)
+            if ps_res.returncode == 0:
+                uptime = ps_res.stdout.strip()
+
+        health = self._fetch_health(p["port"]) if running else None
+        commit = ""
+        if installed and (p["install_dir"] / ".git").exists() and shutil.which("git"):
+            g_res = subprocess.run(
+                ["git", "-C", str(p["install_dir"]), "rev-parse", "--short", "HEAD"],
+                capture_output=True,
+                text=True,
+                timeout=3,
+                check=False,
+            )
+            if g_res.returncode == 0:
+                commit = g_res.stdout.strip()
+
+        addrs = get_network_addresses()
+        host_ip = addrs["lan_ip"] or addrs["tailscale_ip"] or "127.0.0.1"
+        jb_port = p["port"]
+
+        with self._install_lock:
+            inst_state = self._install_state
+            inst_msg = self._install_message
+
+        lib = (health or {}).get("library") or {}
+        cli = (health or {}).get("clients") or {}
+        scan = (health or {}).get("last_scan") or {}
+
+        return {
+            "installed": installed,
+            "running": running,
+            "healthy": health is not None,
+            "pids": pids,
+            "uptime": uptime,
+            "commit": commit,
+            "install_dir": str(p["install_dir"]),
+            "music_dir": p["music_dir"],
+            "active_music_dir": scan.get("music_dir") or p["music_dir"],
+            "port": jb_port,
+            "kiosk_url": f"http://{host_ip}:{jb_port}/",
+            "guest_url": f"http://{host_ip}:{jb_port}/guest",
+            "admin_url": f"http://{host_ip}:{jb_port}/admin",
+            "library": {
+                "total_tracks": lib.get("total_tracks", 0),
+                "categories": len(lib.get("categories") or []),
+                "basis_tracks": lib.get("basis_tracks", 0),
+            },
+            "clients": {
+                "total": cli.get("total", 0),
+                "kiosk": cli.get("kiosk", 0),
+                "guest": cli.get("guest", 0),
+                "admin": cli.get("admin", 0),
+            },
+            "install_state": inst_state,
+            "install_message": inst_msg,
+        }
+
+    def sync_jukebox_config(self, cfg: dict[str, Any]) -> bool:
+        """Schreibt music_dir & port in party-jukebox/config.json (behalt sonstige Einstellungen)."""
+        p = self._paths(cfg)
+        jb_cfg_path: Path = p["jb_config"]
+        if not jb_cfg_path.parent.is_dir() or not os.access(jb_cfg_path.parent, os.W_OK):
+            return False
+        data: dict[str, Any] = {}
+        if jb_cfg_path.is_file():
+            try:
+                data = json.loads(jb_cfg_path.read_text(encoding="utf-8"))
+            except Exception:
+                data = {}
+        changed = (data.get("music_dir") != p["music_dir"]) or (int(data.get("port", 8000)) != p["port"])
+        if not changed:
+            return False
+        data["music_dir"] = p["music_dir"]
+        data["port"] = p["port"]
+        data.setdefault("host", "0.0.0.0")
+        tmp = jb_cfg_path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        tmp.replace(jb_cfg_path)
+        return True
+
+    def run_action(self, action: str, cfg: dict[str, Any] | None = None) -> tuple[bool, str]:
+        cfg = cfg or load_config(ensure_id=False)
+        p = self._paths(cfg)
+        if not self.is_installed(cfg):
+            return False, "Party-Jukebox ist noch nicht installiert."
+        if action not in ("start", "stop", "restart"):
+            return False, f"Unbekannte Jukebox-Aktion: {action}"
+
+        if action in ("start", "restart"):
+            try:
+                self.sync_jukebox_config(cfg)
+            except OSError:
+                pass
+
+        try:
+            res = subprocess.run(
+                [str(p["cli"]), action],
+                capture_output=True,
+                text=True,
+                timeout=25,
+                cwd=str(p["install_dir"]),
+                env=build_runtime_env(),
+                check=False,
+            )
+            out = "\n".join(part for part in (res.stdout.strip(), res.stderr.strip()) if part)
+            if res.returncode != 0:
+                return False, out or f"jukebox {action} fehlgeschlagen (Exit {res.returncode})."
+            first_line = (res.stdout.strip().splitlines() or [f"Jukebox {action} ausgefuehrt."])[0]
+            return True, first_line
+        except subprocess.TimeoutExpired:
+            return False, f"Zeitueberschreitung bei 'jukebox {action}'."
+        except OSError as exc:
+            return False, f"Fehler bei 'jukebox {action}': {exc}"
+
+    def get_logs(self, cfg: dict[str, Any] | None = None, lines: int = 40) -> dict[str, Any]:
+        p = self._paths(cfg)
+        lines = max(1, min(500, int(lines)))
+        log_file: Path = p["log_file"]
+        if not log_file.is_file():
+            return {"ok": True, "exists": False, "path": str(log_file), "content": "Noch keine Logdatei vorhanden."}
+        try:
+            all_lines = log_file.read_text(encoding="utf-8", errors="replace").splitlines()
+            tail_txt = "\n".join(all_lines[-lines:])
+            return {"ok": True, "exists": True, "path": str(log_file), "content": tail_txt}
+        except OSError as exc:
+            return {"ok": False, "exists": True, "path": str(log_file), "content": f"Fehler beim Lesen: {exc}"}
+
+    def start_install(self, cfg: dict[str, Any], activate_mode: bool = True, start_after: bool = True) -> tuple[bool, str]:
+        with self._install_lock:
+            if self._install_state == "running":
+                return False, "Eine Party-Jukebox-Installation/Aktualisierung laeuft bereits."
+
+        if not JUKEBOX_INSTALL_SCRIPT.is_file():
+            return False, f"Installationsskript nicht gefunden: {JUKEBOX_INSTALL_SCRIPT}"
+
+        # Sudoers-Berechtigung vorab pruefen (falls nicht als root)
+        if os.geteuid() != 0:
+            chk = subprocess.run(
+                ["sudo", "-n", "-l", "/usr/bin/bash", str(JUKEBOX_INSTALL_SCRIPT)],
+                capture_output=True,
+                text=True,
+                timeout=4,
+                check=False,
+            )
+            if chk.returncode != 0:
+                return (
+                    False,
+                    "Fehlende sudoers-Berechtigung fuer jukebox-install.sh – bitte einmal 'sudo bash /opt/kiosX/install.sh --skip-netplan' ausfuehren.",
+                )
+            cmd = ["sudo", "-n", "/usr/bin/bash", str(JUKEBOX_INSTALL_SCRIPT)]
+        else:
+            cmd = ["/usr/bin/bash", str(JUKEBOX_INSTALL_SCRIPT)]
+
+        with self._install_lock:
+            self._install_state = "running"
+            self._install_message = "Installation / Aktualisierung der Party-Jukebox laeuft..."
+            self._install_started_at = time.monotonic()
+
+        def _worker() -> None:
+            try:
+                with JUKEBOX_INSTALL_LOG.open("w", encoding="utf-8") as lf:
+                    lf.write("=== kiosX Party-Jukebox Installation ===\n")
+                    lf.flush()
+                    proc = subprocess.Popen(
+                        cmd,
+                        stdout=lf,
+                        stderr=subprocess.STDOUT,
+                        text=True,
+                    )
+                    rc = proc.wait(timeout=600)
+
+                if rc != 0:
+                    with self._install_lock:
+                        self._install_state = "failed"
+                        self._install_message = f"Installation fehlgeschlagen (Exit-Code {rc}) – siehe Log."
+                    return
+
+                latest_cfg = load_config(ensure_id=False)
+                if activate_mode and latest_cfg.get("mode") != "jukebox":
+                    latest_cfg["mode"] = "jukebox"
+                    try:
+                        save_config_atomic(latest_cfg)
+                    except OSError:
+                        pass
+
+                msg = "Party-Jukebox erfolgreich installiert."
+                if start_after:
+                    ok_st, st_msg = self.run_action("restart" if self._find_pids(self._paths(latest_cfg)) else "start", latest_cfg)
+                    with JUKEBOX_INSTALL_LOG.open("a", encoding="utf-8") as lf:
+                        lf.write(f"\n[kiosX] Jukebox-Start: {st_msg}\n")
+                    if ok_st:
+                        msg = "Party-Jukebox installiert und gestartet – Kiosk-Browser wird geladen."
+                        if latest_cfg.get("mode") == "jukebox":
+                            restart_kiosk_browser_now()
+                    else:
+                        msg = f"Installiert, aber Start meldete Fehler: {st_msg}"
+
+                with self._install_lock:
+                    self._install_state = "done"
+                    self._install_message = msg
+            except Exception as exc:
+                with JUKEBOX_INSTALL_LOG.open("a", encoding="utf-8") as lf:
+                    lf.write(f"\n[kiosX ERROR] {exc}\n")
+                with self._install_lock:
+                    self._install_state = "failed"
+                    self._install_message = f"Installationsfehler: {exc}"
+
+        t = threading.Thread(target=_worker, name="kiosx-jukebox-install", daemon=True)
+        t.start()
+        return True, "Installation der Party-Jukebox wurde gestartet..."
+
+    def get_install_log(self) -> dict[str, Any]:
+        with self._install_lock:
+            state = self._install_state
+            msg = self._install_message
+        content = ""
+        if JUKEBOX_INSTALL_LOG.is_file():
+            try:
+                content = JUKEBOX_INSTALL_LOG.read_text(encoding="utf-8", errors="replace")[-16000:]
+            except OSError:
+                pass
+        return {"ok": True, "state": state, "message": msg, "log": content}
+
+
+jukebox_manager = JukeboxManager()
+
+
 def build_device_info(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     cfg = cfg or load_config()
     hostname = socket.gethostname()
@@ -1510,7 +1901,9 @@ def build_device_info(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
         "lan_url": lan_url,
         "tailscale_url": tailscale_url,
         "mdns_url": mdns_url,
-        "target_url": cfg.get("url", "https://example.com"),
+        "mode": cfg.get("mode", "website"),
+        "target_url": get_effective_target_url(cfg),
+        "website_url": cfg.get("url", "https://example.com"),
         "splash_seconds": cfg.get("splash_seconds", 15),
         "has_wallpaper": WALLPAPER_PATH.is_file() and WALLPAPER_PATH.stat().st_size > 0,
         "config_path": str(CONFIG_PATH),
@@ -2268,10 +2661,12 @@ def logout_view():
 def index():
     config = load_config()
     hardware = collect_hardware(config)
+    jukebox_status = jukebox_manager.get_status(config)
     return render_template(
         "index.html",
         config=config,
         hardware=hardware,
+        jukebox_status=jukebox_status,
         schedule_presets=SCHEDULE_PRESETS,
         lan_session_active=(not is_trusted_client(request.remote_addr) and bool(session.get("lan_authed"))),
     )
@@ -2393,6 +2788,40 @@ def save_settings():
     apply_output = sync_res["output"]
     warnings.extend(sync_res["warnings"])
 
+    # Kiosk-Modus-Wechsel (website <-> jukebox) vollautomatisch behandeln
+    old_mode = existing_cfg.get("mode", "website")
+    new_mode = cfg.get("mode", "website")
+    old_jb = (existing_cfg.get("apps") or {}).get("jukebox") or {}
+    new_jb = (cfg.get("apps") or {}).get("jukebox") or {}
+    jb_cfg_changed = (old_jb.get("music_dir") != new_jb.get("music_dir")) or (old_jb.get("port") != new_jb.get("port"))
+    browser_restarted = False
+
+    if new_mode == "jukebox":
+        if jukebox_manager.is_installed(cfg):
+            jb_status = jukebox_manager.get_status(cfg)
+            if not jb_status["running"]:
+                ok_jb, msg_jb = jukebox_manager.run_action("start", cfg)
+                if not ok_jb:
+                    warnings.append(f"[kiosX WARN] Jukebox-Start: {msg_jb}")
+            elif jb_cfg_changed:
+                ok_jb, msg_jb = jukebox_manager.run_action("restart", cfg)
+                if not ok_jb:
+                    warnings.append(f"[kiosX WARN] Jukebox-Neustart: {msg_jb}")
+            if old_mode != "jukebox" or jb_cfg_changed:
+                restart_kiosk_browser_now()
+                browser_restarted = True
+        else:
+            warnings.append("[kiosX WARN] Party-Jukebox ist noch nicht installiert – bitte im Tab 'Kiosk-Modus & Apps' installieren.")
+    elif old_mode == "jukebox" and new_mode == "website":
+        # Beim Wechsel zurueck zu Website die Jukebox sauber stoppen (spart RAM/CPU)
+        if jukebox_manager.is_installed(cfg):
+            jukebox_manager.run_action("stop", cfg)
+        restart_kiosk_browser_now()
+        browser_restarted = True
+    elif new_mode == "website" and existing_cfg.get("url") != cfg.get("url"):
+        # Optional: URL geaendert im Website-Modus (Verhalten unveraendert, Nutzer kann neu starten)
+        pass
+
     if not apply_ok:
         return (
             jsonify(
@@ -2411,7 +2840,11 @@ def save_settings():
     msg = (
         "Konfiguration gespeichert und angewendet (mit Hinweisen)."
         if warnings
-        else "Konfiguration gespeichert und sofort angewendet."
+        else (
+            "Modus gewechselt, gespeichert und Browser neu geladen."
+            if browser_restarted
+            else "Konfiguration gespeichert und sofort angewendet."
+        )
     )
     return jsonify(
         {
@@ -2421,6 +2854,8 @@ def save_settings():
             "output": apply_output,
             "config": cfg,
             "info": build_device_info(cfg),
+            "jukebox": jukebox_manager.get_status(cfg),
+            "browser_restarted": browser_restarted,
         }
     )
 
@@ -2520,38 +2955,14 @@ def touch_test():
 @app.route("/restart-browser", methods=["POST"])
 def restart_browser():
     """Beendet den laufenden Chromium-Kiosk-Prozess, sodass der Watchdog ihn sauber neu startet."""
-    stop_touch_test()
-    # Eventuelle Pause durch 'kiosx stop' wieder aufheben
-    (get_runtime_dir() / "kiosx-browser.paused").unlink(missing_ok=True)
-
-    patterns = [
-        "kiosx-profile",
-        "kiosx-chromium",
-    ]
-    signalled = False
-    for pattern in patterns:
-        res = run_cmd(["pkill", "-TERM", "-f", pattern], timeout=4)
-        if res.returncode == 0:
-            signalled = True
-
-    if not signalled:
-        uid = str(os.getuid())
-        for proc_name in ("chromium", "chromium-browser", "chrome"):
-            res = run_cmd(["pkill", "-TERM", "-u", uid, "-x", proc_name], timeout=4)
-            if res.returncode == 0:
-                signalled = True
-
+    signalled = restart_kiosk_browser_now()
     if signalled:
-        time.sleep(1.2)
-        for pattern in patterns:
-            run_cmd(["pkill", "-KILL", "-f", pattern], timeout=3)
         return jsonify(
             {
                 "ok": True,
                 "message": "Chromium-Kiosk-Browser wird sauber neu gestartet (Openbox-Watchdog).",
             }
         )
-
     return jsonify(
         {
             "ok": True,
@@ -2851,10 +3262,93 @@ def api_system_power():
     return jsonify({"ok": True, "action": action, "message": ok_msg})
 
 
+@app.route("/api/apps/jukebox/status", methods=["GET"])
+def api_jukebox_status():
+    cfg = load_config(ensure_id=False)
+    return jsonify({"ok": True, "mode": cfg.get("mode", "website"), "jukebox": jukebox_manager.get_status(cfg)})
+
+
+@app.route("/api/apps/jukebox/install", methods=["POST"])
+def api_jukebox_install():
+    payload = request.get_json(silent=True) or {}
+    cfg = load_config()
+    jb = cfg["apps"]["jukebox"]
+
+    if isinstance(payload.get("music_dir"), str) and payload["music_dir"].strip():
+        music_dir = payload["music_dir"].strip()
+        if not music_dir.startswith("/"):
+            return jsonify({"ok": False, "message": "Musikordner muss ein absoluter Pfad sein (z. B. /srv/musik)."}), 400
+        jb["music_dir"] = music_dir
+
+    if "port" in payload and payload["port"] is not None:
+        try:
+            port = int(payload["port"])
+            if not (1024 <= port <= 65535) or port == LISTEN_PORT:
+                return jsonify({"ok": False, "message": f"Port muss zwischen 1024 und 65535 liegen (und != {LISTEN_PORT})."}), 400
+            jb["port"] = port
+        except (TypeError, ValueError):
+            return jsonify({"ok": False, "message": "Ungueltige Portnummer."}), 400
+
+    try:
+        save_config_atomic(cfg)
+    except OSError as exc:
+        return jsonify({"ok": False, "message": f"Konnte config.json nicht speichern: {exc}"}), 500
+
+    activate_mode = bool(payload.get("activate_mode", True))
+    start_after = bool(payload.get("start_after", True))
+    ok, msg = jukebox_manager.start_install(cfg, activate_mode=activate_mode, start_after=start_after)
+    return jsonify({"ok": ok, "message": msg, "jukebox": jukebox_manager.get_status(cfg)}), (200 if ok else 500)
+
+
+@app.route("/api/apps/jukebox/install-log", methods=["GET"])
+def api_jukebox_install_log():
+    cfg = load_config(ensure_id=False)
+    data = jukebox_manager.get_install_log()
+    data["jukebox"] = jukebox_manager.get_status(cfg)
+    return jsonify(data)
+
+
+@app.route("/api/apps/jukebox/action", methods=["POST"])
+def api_jukebox_action():
+    payload = request.get_json(silent=True) or {}
+    action = str(payload.get("action", "")).strip().lower()
+    cfg = load_config(ensure_id=False)
+
+    if action == "update":
+        was_running = jukebox_manager.get_status(cfg)["running"]
+        ok, msg = jukebox_manager.start_install(
+            cfg,
+            activate_mode=(cfg.get("mode") == "jukebox"),
+            start_after=was_running or (cfg.get("mode") == "jukebox"),
+        )
+        return jsonify({"ok": ok, "updating": ok, "message": msg, "jukebox": jukebox_manager.get_status(cfg)}), (200 if ok else 500)
+
+    ok, msg = jukebox_manager.run_action(action, cfg)
+    if ok and action in ("start", "restart") and cfg.get("mode") == "jukebox":
+        restart_kiosk_browser_now()
+    return jsonify({"ok": ok, "message": msg, "jukebox": jukebox_manager.get_status(cfg)}), (200 if ok else 500)
+
+
+@app.route("/api/apps/jukebox/logs", methods=["GET"])
+def api_jukebox_logs():
+    try:
+        lines = int(request.args.get("lines", "40"))
+    except ValueError:
+        lines = 40
+    cfg = load_config(ensure_id=False)
+    return jsonify(jukebox_manager.get_logs(cfg, lines=lines))
+
+
 if __name__ == "__main__":
-    # Kiosk-ID beim Start sicherstellen, mDNS-Alias, Zeitplan & Z-Touch-Geste starten
-    load_config(ensure_id=True)
+    # Kiosk-ID beim Start sicherstellen, mDNS-Alias, Zeitplan & Admin-Touch-Geste starten
+    boot_cfg = load_config(ensure_id=True)
     mdns_manager.start()
     schedule_manager.start()
     gesture_monitor.start()
+    if boot_cfg.get("mode") == "jukebox" and jukebox_manager.is_installed(boot_cfg):
+        threading.Thread(
+            target=lambda: jukebox_manager.run_action("start", boot_cfg),
+            name="kiosx-jukebox-boot",
+            daemon=True,
+        ).start()
     app.run(host=LISTEN_HOST, port=LISTEN_PORT, debug=False, threaded=True)

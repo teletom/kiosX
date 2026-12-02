@@ -261,23 +261,26 @@ fi
 
 # 5. Skript-Berechtigungen, CLI 'kiosx' & minimale sudoers fuer Web-UI-Updates einrichten
 chmod 0755 "${REPO_DIR}/install.sh" "${REPO_DIR}/kiosk-apply.sh" "${REPO_DIR}/kiosk-watchdog.sh" "${REPO_DIR}/kiosk-overlay.py" "${REPO_DIR}/kiosx"
+if [[ -f "${REPO_DIR}/apps/jukebox-install.sh" ]]; then
+    chmod 0755 "${REPO_DIR}/apps/jukebox-install.sh"
+fi
 if [[ -f "${REPO_DIR}/app.py" ]]; then
     chmod 0644 "${REPO_DIR}/app.py"
 fi
 ln -sfn "${REPO_DIR}/kiosx" /usr/local/bin/kiosx
 ok "CLI-Befehl 'kiosx' unter /usr/local/bin/kiosx verknuepft."
 
-# Minimal-Rechte fuer Web-UI-Updates & System-Steuerung (nur genau definierte Befehle, kein generelles sudo)
+# Minimal-Rechte fuer Web-UI-Updates, App-Installer & System-Steuerung (nur genau definierte Befehle, kein generelles sudo)
 if [[ -d /etc/sudoers.d ]]; then
     SUDOERS_TMP="$(mktemp)"
     cat > "${SUDOERS_TMP}" <<EOF
-# kiosX Web-UI Update- & Power-Berechtigungen (automatisch erstellt von install.sh)
-${KIOSK_USER} ALL=(root) NOPASSWD: /usr/bin/systemctl restart ${SERVICE_NAME}, /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/bash ${REPO_DIR}/install.sh --skip-netplan
+# kiosX Web-UI Update-, App- & Power-Berechtigungen (automatisch erstellt von install.sh)
+${KIOSK_USER} ALL=(root) NOPASSWD: /usr/bin/systemctl restart ${SERVICE_NAME}, /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/bash ${REPO_DIR}/install.sh --skip-netplan, /usr/bin/bash ${REPO_DIR}/apps/jukebox-install.sh
 EOF
     chmod 0440 "${SUDOERS_TMP}"
     if ! command -v visudo &>/dev/null || visudo -cf "${SUDOERS_TMP}" >/dev/null 2>&1; then
         install -m 0440 -o root -g root "${SUDOERS_TMP}" /etc/sudoers.d/kiosx-updater
-        ok "Update- & Power-Berechtigungen unter /etc/sudoers.d/kiosx-updater eingerichtet."
+        ok "Update-, App- & Power-Berechtigungen unter /etc/sudoers.d/kiosx-updater eingerichtet."
     else
         warn "visudo-Pruefung fehlgeschlagen – /etc/sudoers.d/kiosx-updater wurde nicht geschrieben."
     fi
@@ -411,12 +414,21 @@ if [[ ! -f "${CONFIG_FILE}" ]] || ! jq empty "${CONFIG_FILE}" &>/dev/null; then
     cat > "${CONFIG_FILE}" <<EOF
 {
   "device_id": "${NEW_ID}",
+  "mode": "website",
   "url": "https://example.com",
   "splash_seconds": 15,
   "wallpaper_url": "${DEFAULT_WALLPAPER_URL}",
   "gesture_enabled": true,
   "auth": {
     "lan_pin": "050477"
+  },
+  "apps": {
+    "jukebox": {
+      "repo_url": "https://github.com/teletom/party-jukebox.git",
+      "install_dir": "/opt/party-jukebox",
+      "music_dir": "/srv/musik",
+      "port": 8000
+    }
   },
   "display": {
     "primary_output": "",
@@ -477,10 +489,18 @@ else
         --arg id "${EXISTING_ID}" \
         --arg wp "${DEFAULT_WALLPAPER_URL}" '
         .device_id = (if (.device_id // "") == "" then $id else .device_id end) |
+        .mode = (if has("mode") and (.mode == "website" or .mode == "jukebox") then .mode else "website" end) |
         .splash_seconds = (if has("splash_seconds") then .splash_seconds else 15 end) |
         .wallpaper_url = (if has("wallpaper_url") then .wallpaper_url else $wp end) |
         .gesture_enabled = (if has("gesture_enabled") then .gesture_enabled else true end) |
         .auth = (if has("auth") then .auth else {"lan_pin": "050477"} end) |
+        .apps = (if has("apps") then .apps else {} end) |
+        .apps.jukebox = ({
+          "repo_url": "https://github.com/teletom/party-jukebox.git",
+          "install_dir": "/opt/party-jukebox",
+          "music_dir": "/srv/musik",
+          "port": 8000
+        } * (.apps.jukebox // {})) |
         .touch.rotation = (if (.touch.rotation // "auto") == "0" then "auto" else (.touch.rotation // "auto") end) |
         .schedule = (if has("schedule") then .schedule else {
           "enabled": false,

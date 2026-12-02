@@ -3,9 +3,9 @@
 # kiosx - Kommandozeilen-Tool zur Steuerung von kiosX (auch ueber SSH)
 # =============================================================================
 # Verwendung:
-#   kiosx status | start | stop | restart | apply | url [neue-url] | id
+#   kiosx status | start | stop | restart | apply | mode [website|jukebox] | url [neue-url] | id
 #   kiosx ui [start|stop|restart|status]
-#   kiosx logs [ui|browser|apply]
+#   kiosx logs [ui|browser|apply|jukebox]
 #   kiosx update
 # =============================================================================
 
@@ -279,15 +279,22 @@ cmd_apply() {
 }
 
 cmd_status() {
-    local host_name dev_id url splash_sec version commit
+    local host_name dev_id mode url jb_dir jb_port splash_sec version commit
     host_name="$(hostname)"
     dev_id="$(jq -r '.device_id // "-"' "${CONFIG_FILE}" 2>/dev/null || echo "-")"
+    mode="$(jq -r '.mode // "website"' "${CONFIG_FILE}" 2>/dev/null || echo "website")"
     url="$(jq -r '.url // "-"' "${CONFIG_FILE}" 2>/dev/null || echo "-")"
+    jb_dir="$(jq -r '.apps.jukebox.install_dir // "/opt/party-jukebox"' "${CONFIG_FILE}" 2>/dev/null || echo "/opt/party-jukebox")"
+    jb_port="$(jq -r '.apps.jukebox.port // 8000' "${CONFIG_FILE}" 2>/dev/null || echo "8000")"
     splash_sec="$(jq -r '.splash_seconds // 15' "${CONFIG_FILE}" 2>/dev/null || echo "15")"
     version="$(cat "${REPO_DIR}/VERSION" 2>/dev/null | tr -d '[:space:]' || echo "dev")"
     commit="$(git -C "${REPO_DIR}" rev-parse --short HEAD 2>/dev/null || echo "")"
     local dev_id_lower
     dev_id_lower="$(printf '%s' "${dev_id}" | tr '[:upper:]' '[:lower:]')"
+    local effective_url="${url}"
+    if [[ "${mode}" == "jukebox" ]]; then
+        effective_url="http://127.0.0.1:${jb_port}/"
+    fi
 
     local lan_ip ts_ip
     lan_ip="$(ip -4 -o addr show scope global 2>/dev/null | awk '$2 !~ /^(tailscale|docker|br-|veth|virbr|lxd)/ {split($4,a,"/"); if (a[1] !~ /^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\./) {print a[1]; exit}}')"
@@ -349,16 +356,17 @@ cmd_status() {
         printf '  %-16s http://%s:%s\n' "Tailscale UI:" "${ts_ip}" "${KIOSK_PORT}"
     fi
     printf '  %-16s http://kiosx-%s.local:%s  (http://%s.local:%s)\n' "mDNS:" "${dev_id_lower}" "${KIOSK_PORT}" "${host_name}" "${KIOSK_PORT}"
-    printf '  %-16s %s (Splash: %ss)\n' "Kiosk-URL:" "${url}" "${splash_sec}"
+    printf '  %-16s %s%s%s\n' "Kiosk-Modus:" "${C_BOLD}" "${mode}" "${C_RESET}"
+    printf '  %-16s %s (Splash: %ss)\n' "Ziel-URL:" "${effective_url}" "${splash_sec}"
     printf '\n'
     printf '  %-16s %b\n' "Web-UI Service:" "${ui_state}"
     printf '  %-16s %b\n' "X11 / Openbox:" "${x11_state}"
     if [[ -n "${display_info}" ]]; then
         printf '  %-16s %s\n' "Monitor(e):" "${display_info}"
     fi
-    local sched_line=""
+    local sched_line="" jb_line=""
     if command -v curl >/dev/null 2>&1; then
-        local api_json
+        local api_json jb_json
         api_json="$(curl -fsS --max-time 2 "http://127.0.0.1:${KIOSK_PORT}/api/info" 2>/dev/null || true)"
         if [[ -n "${api_json}" ]]; then
             sched_line="$(jq -r '
@@ -369,9 +377,42 @@ cmd_status() {
                 (if (.next_change_primary // "") != "" then " | " + .next_change_primary else "" end)
             ' <<< "${api_json}" 2>/dev/null || true)"
         fi
+        jb_json="$(curl -fsS --max-time 2 "http://127.0.0.1:${KIOSK_PORT}/api/apps/jukebox/status" 2>/dev/null || true)"
+        if [[ -n "${jb_json}" ]]; then
+            jb_line="$(jq -r '
+                .jukebox // empty |
+                if .installed then
+                    (if .running then
+                        "laeuft (PID " + ((.pids[0] // "-") | tostring) +
+                        (if (.uptime // "") != "" then ", Laufzeit " + .uptime else "" end) +
+                        ", " + ((.library.total_tracks // 0) | tostring) + " Songs, " +
+                        ((.clients.total // 0) | tostring) + " Clients)"
+                     else
+                        "installiert (gestoppt)"
+                     end)
+                else
+                    "nicht installiert"
+                end
+            ' <<< "${jb_json}" 2>/dev/null || true)"
+        fi
+    fi
+
+    if [[ -z "${jb_line}" ]]; then
+        if [[ -x "${jb_dir}/jukebox" && -x "${jb_dir}/.venv/bin/uvicorn" ]]; then
+            if pgrep -f "[u]vicorn app.main:app" >/dev/null 2>&1; then
+                jb_line="laeuft"
+            else
+                jb_line="installiert (gestoppt)"
+            fi
+        elif [[ "${mode}" == "jukebox" ]]; then
+            jb_line="nicht installiert"
+        fi
     fi
 
     printf '  %-16s %b (Watchdog: %b)\n' "Browser:" "${browser_state}" "${watchdog_state}"
+    if [[ -n "${jb_line}" && ( "${mode}" == "jukebox" || "${jb_line}" != "nicht installiert" ) ]]; then
+        printf '  %-16s %s\n' "Party-Jukebox:" "${jb_line}"
+    fi
     if [[ -n "${sched_line}" ]]; then
         printf '  %-16s %s\n' "Zeitplan:" "${sched_line}"
     fi
@@ -393,6 +434,50 @@ cmd_id() {
     [[ -n "${lan_ip}" ]] && printf 'LAN       : http://%s:%s\n' "${lan_ip}" "${KIOSK_PORT}"
     [[ -n "${ts_ip}" ]]  && printf 'Tailscale : http://%s:%s\n' "${ts_ip}" "${KIOSK_PORT}"
     printf 'mDNS      : http://kiosx-%s.local:%s\n' "${dev_id_lower}" "${KIOSK_PORT}"
+}
+
+cmd_mode() {
+    local new_mode="${1:-}"
+    local cur_mode
+    cur_mode="$(jq -r '.mode // "website"' "${CONFIG_FILE}" 2>/dev/null || echo "website")"
+    if [[ -z "${new_mode}" ]]; then
+        printf '%s\n' "${cur_mode}"
+        return 0
+    fi
+
+    case "${new_mode}" in
+        website|jukebox) ;;
+        *)
+            err "Ungueltiger Modus: ${new_mode} (erlaubt: website | jukebox)"
+            exit 1
+            ;;
+    esac
+
+    local jb_dir
+    jb_dir="$(jq -r '.apps.jukebox.install_dir // "/opt/party-jukebox"' "${CONFIG_FILE}" 2>/dev/null || echo "/opt/party-jukebox")"
+    if [[ "${new_mode}" == "jukebox" && ! -x "${jb_dir}/jukebox" ]]; then
+        err "Party-Jukebox ist noch nicht unter ${jb_dir} installiert (im Web-UI unter 'Kiosk-Modus & Apps' installieren)."
+        exit 1
+    fi
+
+    local tmp_cfg
+    tmp_cfg="$(mktemp "${CONFIG_FILE}.XXXXXX")"
+    jq --arg m "${new_mode}" '.mode = $m' "${CONFIG_FILE}" > "${tmp_cfg}"
+    chmod 0664 "${tmp_cfg}" 2>/dev/null || true
+    mv "${tmp_cfg}" "${CONFIG_FILE}"
+    ok "Kiosk-Modus gesetzt auf: ${new_mode}"
+
+    if [[ "${new_mode}" == "jukebox" ]]; then
+        info "Starte Party-Jukebox..."
+        run_as_kiosk "${jb_dir}/jukebox" start || warn "Party-Jukebox konnte nicht gestartet werden."
+    elif [[ "${cur_mode}" == "jukebox" && "${new_mode}" == "website" && -x "${jb_dir}/jukebox" ]]; then
+        info "Stoppe Party-Jukebox (Wechsel zu Website-Modus)..."
+        run_as_kiosk "${jb_dir}/jukebox" stop || true
+    fi
+
+    if is_x11_up && is_browser_running; then
+        cmd_restart
+    fi
 }
 
 cmd_url() {
@@ -455,8 +540,18 @@ cmd_logs() {
                 warn "Noch kein Apply-Log vorhanden (/tmp/kiosx-apply.log)."
             fi
             ;;
+        jukebox|jb)
+            local jb_dir jb_log
+            jb_dir="$(jq -r '.apps.jukebox.install_dir // "/opt/party-jukebox"' "${CONFIG_FILE}" 2>/dev/null || echo "/opt/party-jukebox")"
+            jb_log="${jb_dir}/jukebox.log"
+            if [[ -f "${jb_log}" ]]; then
+                tail -n 40 -f "${jb_log}"
+            else
+                warn "Noch kein Jukebox-Log vorhanden (${jb_log})."
+            fi
+            ;;
         *)
-            err "Unbekanntes Log-Ziel: ${target} (erlaubt: ui|browser|apply)"
+            err "Unbekanntes Log-Ziel: ${target} (erlaubt: ui|browser|apply|jukebox)"
             exit 1
             ;;
     esac
@@ -566,13 +661,15 @@ ${C_BOLD}Befehle:${C_RESET}
   apply                   Wendet /etc/kiosk/config.json sofort live an (xrandr/xinput/pactl)
   display <on|off|auto> [both|primary|secondary]
                           Schaltet Monitor(e) sofort ein, in Standby oder auf Zeitplan-Automatik
+  mode [website|jukebox]  Zeigt aktuellen Kiosk-Modus oder wechselt Modus inkl. App-Steuerung
   url [neue-url]          Zeigt aktuelle Kiosk-URL oder setzt eine neue inkl. Neustart
   id                      Zeigt 4-stellige Kiosk-ID und Verbindungs-URLs
   identify [sekunden]     Blendet Kiosk-ID & Infos am Display ein (Standard: 10s, ohne Neustart)
   version                 Zeigt installierte kiosX-Version und Git-Commit
   ui <start|stop|restart|status>
                           Steuert den Web-UI systemd-Dienst (${SERVICE_NAME})
-  logs [ui|browser|apply] Zeigt Logs von Web-UI, Chromium oder kiosk-apply.sh
+  logs [ui|browser|apply|jukebox]
+                          Zeigt Logs von Web-UI, Chromium, kiosk-apply.sh oder Party-Jukebox
   update [--skip-netplan] Holt Updates per git pull und fuehrt install.sh aus
   reboot                  Startet den Kiosk-Rechner neu
   shutdown                Faehrt den Kiosk-Rechner herunter
@@ -590,6 +687,7 @@ case "${COMMAND}" in
     restart|reload)      cmd_restart ;;
     apply)               cmd_apply ;;
     display)             cmd_display "${1:-}" "${2:-both}" ;;
+    mode)                cmd_mode "${1:-}" ;;
     url)                 cmd_url "${1:-}" ;;
     id)                  cmd_id ;;
     identify)            cmd_identify "${1:-10}" ;;

@@ -23,7 +23,7 @@
     main.container {
       max-width: 980px;
       margin: 0 auto;
-      padding: 1.25rem 1rem 3rem;
+      padding: 1.15rem 1rem 3rem;
     }
 
     .topbar {
@@ -33,7 +33,7 @@
       justify-content: space-between;
       gap: 0.75rem;
       margin-bottom: 1rem;
-      padding-bottom: 1rem;
+      padding-bottom: 0.9rem;
       border-bottom: 1px solid var(--pico-muted-border-color, #d1d5db);
     }
 
@@ -41,19 +41,19 @@
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 0.65rem;
+      gap: 0.55rem;
       margin: 0;
     }
 
     .brand h1 {
       margin: 0;
-      font-size: 1.75rem;
+      font-size: 1.7rem;
       letter-spacing: -0.02em;
     }
 
     .id-pill {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 0.95rem;
+      font-size: 0.92rem;
       font-weight: 800;
       letter-spacing: 0.12em;
       padding: 0.2rem 0.6rem;
@@ -62,9 +62,19 @@
       color: #ffffff;
     }
 
+    .mode-pill {
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 0.22rem 0.6rem;
+      border-radius: 999px;
+      background: rgba(37, 99, 235, 0.12);
+      border: 1px solid rgba(37, 99, 235, 0.35);
+      color: var(--pico-primary, #1d4ed8);
+    }
+
     .brand small {
       opacity: 0.75;
-      font-size: 0.88rem;
+      font-size: 0.86rem;
     }
 
     .status-bar {
@@ -97,11 +107,117 @@
     .dot.warn { background: var(--kiosx-warn); }
     .dot.err  { background: var(--kiosx-err); }
 
+    /* 4-Tab Navigation */
+    .tab-nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      margin-bottom: 1.15rem;
+      padding: 0.35rem;
+      border-radius: var(--kiosx-radius);
+      background: var(--pico-card-sectioning-background-color, #eef2f7);
+      border: 1px solid var(--pico-muted-border-color, #d1d5db);
+    }
+
+    .tab-btn {
+      flex: 1 1 150px;
+      margin: 0 !important;
+      padding: 0.58rem 0.85rem !important;
+      font-size: 0.9rem !important;
+      font-weight: 600 !important;
+      border-radius: 0.55rem !important;
+      border: 1px solid transparent !important;
+      background: transparent !important;
+      color: var(--pico-color, inherit) !important;
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .tab-btn.active {
+      background: var(--pico-card-background-color, #ffffff) !important;
+      border-color: var(--pico-muted-border-color, #cbd5e1) !important;
+      color: var(--pico-primary, #1d4ed8) !important;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+    }
+
+    .tab-panel[hidden] {
+      display: none !important;
+    }
+
+    /* Modus-Auswahlkarten */
+    .mode-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 0.85rem;
+      margin-bottom: 1.15rem;
+    }
+
+    .mode-card {
+      display: flex;
+      flex-direction: column;
+      gap: 0.3rem;
+      padding: 1rem 1.1rem;
+      border-radius: var(--kiosx-radius);
+      border: 2px solid var(--pico-muted-border-color, #cbd5e1);
+      background: var(--pico-card-background-color, #ffffff);
+      cursor: pointer;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+      margin: 0;
+    }
+
+    .mode-card.selected {
+      border-color: var(--kiosx-accent);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+    }
+
+    .mode-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+
+    .mode-card-title {
+      font-weight: 700;
+      font-size: 1.02rem;
+    }
+
+    .mode-card small {
+      opacity: 0.75;
+      font-size: 0.83rem;
+      line-height: 1.35;
+    }
+
+    /* Karten & Einklappbare Sektionen */
+    article.flat-card {
+      border-radius: var(--kiosx-radius);
+      margin-bottom: 1rem;
+      padding: 1.2rem 1.35rem;
+      border: 1px solid var(--pico-muted-border-color, #d1d5db);
+    }
+
+    article.flat-card > header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      margin: -1.2rem -1.35rem 1.1rem;
+      padding: 0.85rem 1.35rem;
+      border-top-left-radius: var(--kiosx-radius);
+      border-top-right-radius: var(--kiosx-radius);
+    }
+
+    article.flat-card > header h2 {
+      margin: 0;
+      font-size: 1.05rem;
+    }
+
     .accordion-controls {
       display: flex;
       justify-content: flex-end;
       gap: 0.5rem;
-      margin-bottom: 0.75rem;
+      margin-bottom: 0.7rem;
     }
 
     .accordion-controls button {
@@ -111,7 +227,6 @@
       font-size: 0.8rem;
     }
 
-    /* Einklappbare Sektions-Karten */
     details.section-card {
       border-radius: var(--kiosx-radius);
       margin-bottom: 0.85rem;
@@ -167,7 +282,7 @@
     }
 
     .summary-title {
-      font-size: 1.04rem;
+      font-size: 1.02rem;
       font-weight: 700;
       display: inline-flex;
       align-items: center;
@@ -220,6 +335,50 @@
 
     .net-strip code {
       font-size: 0.82rem;
+    }
+
+    /* Jukebox Status-Karten & Log-Konsole */
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 0.65rem;
+      margin-bottom: 1rem;
+    }
+
+    .stat-box {
+      padding: 0.7rem 0.85rem;
+      border-radius: 0.55rem;
+      border: 1px solid var(--pico-muted-border-color, #d1d5db);
+      background: var(--pico-card-sectioning-background-color, rgba(148, 163, 184, 0.06));
+    }
+
+    .stat-box small {
+      display: block;
+      font-size: 0.73rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      opacity: 0.7;
+      margin-bottom: 0.2rem;
+    }
+
+    .stat-box strong {
+      font-size: 0.96rem;
+      word-break: break-word;
+    }
+
+    pre.log-console {
+      background: #020617;
+      color: #e2e8f0;
+      border: 1px solid #334155;
+      border-radius: 0.55rem;
+      padding: 0.8rem 0.9rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.78rem;
+      line-height: 1.4;
+      max-height: 18rem;
+      overflow: auto;
+      white-space: pre-wrap;
+      margin: 0.65rem 0 0;
     }
 
     .inline-input-group {
@@ -319,20 +478,9 @@
       cursor: pointer;
     }
 
-    .day-row input[type="checkbox"] {
-      margin: 0;
-    }
-
-    .day-row input[type="time"] {
-      margin: 0;
-      padding: 0.3rem 0.4rem;
-      font-size: 0.86rem;
-      height: auto;
-    }
-
-    .day-row.day-off {
-      opacity: 0.55;
-    }
+    .day-row input[type="checkbox"] { margin: 0; }
+    .day-row input[type="time"] { margin: 0; padding: 0.3rem 0.4rem; font-size: 0.86rem; height: auto; }
+    .day-row.day-off { opacity: 0.55; }
 
     .volume-header {
       display: flex;
@@ -365,16 +513,8 @@
       box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16);
     }
 
-    .save-bar button {
-      margin-bottom: 0;
-      width: auto;
-    }
-
-    .save-hint {
-      margin-right: auto;
-      font-size: 0.85rem;
-      opacity: 0.75;
-    }
+    .save-bar button { margin-bottom: 0; width: auto; }
+    .save-hint { margin-right: auto; font-size: 0.85rem; opacity: 0.75; }
 
     #toast-container {
       position: fixed;
@@ -492,11 +632,7 @@
       gap: 0.38rem;
     }
 
-    .vkbd-row {
-      display: flex;
-      gap: 0.32rem;
-      justify-content: center;
-    }
+    .vkbd-row { display: flex; gap: 0.32rem; justify-content: center; }
 
     .vkbd-key {
       flex: 1;
@@ -516,20 +652,13 @@
       cursor: pointer;
     }
 
-    .vkbd-key:active {
-      background: #38bdf8 !important;
-      color: #020617 !important;
-      transform: scale(0.97);
-    }
-
+    .vkbd-key:active { background: #38bdf8 !important; color: #020617 !important; transform: scale(0.97); }
     .vkbd-key.wide   { flex: 1.65; background: #334155 !important; font-size: 0.92rem !important; }
     .vkbd-key.space  { flex: 3.6; }
     .vkbd-key.done   { flex: 1.8; background: #16a34a !important; border-color: #16a34a !important; font-size: 0.95rem !important; }
     .vkbd-key.accent { flex: 1.75; background: #1d4ed8 !important; border-color: #2563eb !important; font-size: 0.85rem !important; }
 
-    body.vkbd-open {
-      padding-bottom: 22rem;
-    }
+    body.vkbd-open { padding-bottom: 22rem; }
 
     @media (max-width: 640px) {
       .save-bar { justify-content: stretch; }
@@ -547,6 +676,9 @@
       <div class="brand">
         <h1>kiosX</h1>
         <span class="id-pill" id="header-device-id" title="Kiosk-ID">{{ config.device_id }}</span>
+        <span class="mode-pill" id="header-mode-pill">
+          {{ 'Party-Jukebox' if config.mode == 'jukebox' else 'Webseite' }}
+        </span>
         <span class="badge" id="header-version" title="Installierte kiosX-Version (Commit {{ hardware.system.commit }})">
           v{{ hardware.system.version }}
         </span>
@@ -588,191 +720,374 @@
       </div>
     </div>
 
-    <div class="accordion-controls">
-      <button type="button" id="btn-expand-all" class="outline secondary">Alle aufklappen</button>
-      <button type="button" id="btn-collapse-all" class="outline secondary">Alle zuklappen</button>
-    </div>
+    <!-- 4-Tab Navigation -->
+    <nav class="tab-nav" role="tablist" aria-label="kiosX Bereiche">
+      <button type="button" class="tab-btn active" role="tab" data-tab="mode">Kiosk-Modus &amp; Apps</button>
+      <button type="button" class="tab-btn" role="tab" data-tab="hardware">Hardware</button>
+      <button type="button" class="tab-btn" role="tab" data-tab="schedule">Zeitplan</button>
+      <button type="button" class="tab-btn" role="tab" data-tab="system">System &amp; Sicherheit</button>
+    </nav>
 
     <form id="kiosk-form" novalidate>
-      <!-- 1. Kiosk-URL, Kennung & Start-Anzeige -->
-      <details class="section-card" data-section="url">
-        <summary>
-          <span class="summary-title">1. Kiosk-URL, Kennung &amp; Start-Anzeige</span>
-          <span class="summary-meta" id="meta-url">{{ config.url }}</span>
-        </summary>
-        <div class="section-body">
-          <div class="net-strip" id="net-strip">
-            <span><strong>mDNS:</strong> <code id="info-mdns">{{ hardware.system.mdns_url }}</code></span>
-            {% if hardware.system.lan_url %}
-            <span><strong>LAN:</strong> <code>{{ hardware.system.lan_url }}</code></span>
-            {% endif %}
-            {% if hardware.system.tailscale_url %}
-            <span><strong>Tailscale:</strong> <code>{{ hardware.system.tailscale_url }}</code></span>
-            {% endif %}
+      <!-- ================================================================= -->
+      <!-- TAB 1: KIOSK-MODUS & APPS (Webseite vs. Party-Jukebox)            -->
+      <!-- ================================================================= -->
+      <section class="tab-panel" data-tab-panel="mode">
+        <article class="flat-card">
+          <header>
+            <h2>Kiosk-Typ w&auml;hlen</h2>
+            <small>Modulare Kiosk-Modi</small>
+          </header>
+
+          <input type="hidden" id="kiosk-mode" name="mode" value="{{ config.mode }}">
+
+          <div class="mode-grid">
+            <div class="mode-card {{ 'selected' if config.mode == 'website' }}" data-select-mode="website" tabindex="0">
+              <div class="mode-card-head">
+                <span class="mode-card-title">Webseite / Web-App</span>
+                <span class="badge"><span class="dot {{ 'ok' if config.mode == 'website' else 'warn' }}"></span>{{ 'Aktiv' if config.mode == 'website' else 'Bereit' }}</span>
+              </div>
+              <small>Zeigt eine beliebige URL (z.&nbsp;B. Dashboard, Fotobox, Info-Screen) im Vollbild-Kiosk-Browser.</small>
+            </div>
+
+            <div class="mode-card {{ 'selected' if config.mode == 'jukebox' }}" data-select-mode="jukebox" tabindex="0">
+              <div class="mode-card-head">
+                <span class="mode-card-title">Party-Jukebox</span>
+                <span class="badge" id="mode-card-jb-badge">
+                  <span class="dot {{ 'ok' if jukebox_status.running else ('warn' if jukebox_status.installed else 'err') }}"></span>
+                  {{ 'Läuft' if jukebox_status.running else ('Installiert' if jukebox_status.installed else 'Nicht installiert') }}
+                </span>
+              </div>
+              <small>Lokale Offline-Party-Jukebox (Port {{ config.apps.jukebox.port }}) mit Touch-Kiosk &amp; G&auml;ste-QR-Remote. Beim Wechsel zur&uuml;ck zu Webseite wird sie automatisch gestoppt.</small>
+            </div>
           </div>
 
-          <label for="kiosk-url">
-            Start-URL
-            <input
-              type="url"
-              id="kiosk-url"
-              name="url"
-              value="{{ config.url }}"
-              placeholder="https://dashboard.example.com"
-              required
-            >
-          </label>
+          <!-- Website-Modus Einstellungen -->
+          <div id="mode-panel-website" {% if config.mode != 'website' %}hidden{% endif %}>
+            <label for="kiosk-url">
+              Kiosk-Start-URL
+              <input
+                type="url"
+                id="kiosk-url"
+                name="url"
+                value="{{ config.url }}"
+                placeholder="https://dashboard.example.com"
+                required
+              >
+            </label>
 
-          <div class="grid">
-            <label for="device-id">
-              Kiosk-ID (4 Zeichen, z.&nbsp;B. f&uuml;r mDNS &amp; Web-App)
-              <div class="inline-input-group">
+            <div class="row-actions">
+              <button type="button" id="btn-restart-browser" class="secondary outline">
+                Browser neu starten
+              </button>
+              <a href="/splash" target="_blank" rel="noopener" role="button" class="secondary outline">
+                Start-Anzeige Vorschau
+              </a>
+            </div>
+          </div>
+
+          <!-- Party-Jukebox Einstellungen, Installer, Steuerung & Live-Logs -->
+          <div id="mode-panel-jukebox" {% if config.mode != 'jukebox' %}hidden{% endif %}>
+            <div class="grid">
+              <label for="jb-music-dir">
+                Musikordner (mit Rechten f&uuml;r Kiosk-Benutzer)
                 <input
                   type="text"
-                  id="device-id"
-                  name="device_id"
-                  value="{{ config.device_id }}"
-                  maxlength="12"
-                  placeholder="K7M4"
+                  id="jb-music-dir"
+                  value="{{ config.apps.jukebox.music_dir }}"
+                  placeholder="/srv/musik"
                 >
-                <button type="button" id="btn-gen-id" class="secondary outline" title="Neue 4-stellige ID erzeugen">
-                  Neu
+              </label>
+
+              <label for="jb-port">
+                Jukebox-Port
+                <input
+                  type="number"
+                  id="jb-port"
+                  min="1024"
+                  max="65535"
+                  value="{{ config.apps.jukebox.port }}"
+                >
+              </label>
+            </div>
+
+            <!-- Nicht installiert -->
+            <div id="jb-not-installed" {% if jukebox_status.installed %}hidden{% endif %}>
+              <div class="hw-alert">
+                <strong>Party-Jukebox ist noch nicht installiert.</strong><br>
+                Die Installation klont <code>teletom/party-jukebox</code> nach <code>/opt/party-jukebox</code>, richtet <code>ffmpeg</code>, Python-<code>.venv</code>, den Musikordner <code>/srv/musik</code> sowie <code>/usr/local/bin/jukebox</code> ein und startet den Kiosk automatisch.
+              </div>
+              <div class="row-actions">
+                <button type="button" id="btn-jb-install">
+                  Party-Jukebox installieren &amp; starten
                 </button>
               </div>
-            </label>
+            </div>
 
-            <label for="splash-seconds">
-              Start-Info-Anzeige nach Boot / Neustart (Sekunden)
+            <!-- Installiert: Status, Steuerung & Logs -->
+            <div id="jb-installed" {% if not jukebox_status.installed %}hidden{% endif %}>
+              <div class="stat-grid">
+                <div class="stat-box">
+                  <small>Dienst-Status</small>
+                  <strong id="jb-stat-run">{{ 'LÄUFT' if jukebox_status.running else 'GESTOPPT' }}</strong>
+                </div>
+                <div class="stat-box">
+                  <small>PID &amp; Laufzeit</small>
+                  <strong id="jb-stat-pid">
+                    {% if jukebox_status.running %}
+                      PID {{ jukebox_status.pids|join(', ') }} ({{ jukebox_status.uptime or '–' }})
+                    {% else %}
+                      &ndash;
+                    {% endif %}
+                  </strong>
+                </div>
+                <div class="stat-box">
+                  <small>Musikbibliothek</small>
+                  <strong id="jb-stat-lib">
+                    {{ jukebox_status.library.total_tracks }} Songs ({{ jukebox_status.library.categories }} Kat.)
+                  </strong>
+                </div>
+                <div class="stat-box">
+                  <small>Verbundene Clients</small>
+                  <strong id="jb-stat-cli">
+                    {{ jukebox_status.clients.total }} (K:{{ jukebox_status.clients.kiosk }} / G:{{ jukebox_status.clients.guest }} / A:{{ jukebox_status.clients.admin }})
+                  </strong>
+                </div>
+              </div>
+
+              <div class="net-strip" id="jb-links-strip">
+                <span><strong>Kiosk:</strong> <a id="jb-link-kiosk" href="{{ jukebox_status.kiosk_url }}" target="_blank" rel="noopener">{{ jukebox_status.kiosk_url }}</a></span>
+                <span><strong>Admin:</strong> <a id="jb-link-admin" href="{{ jukebox_status.admin_url }}" target="_blank" rel="noopener">{{ jukebox_status.admin_url }}</a></span>
+                <span><strong>G&auml;ste:</strong> <a id="jb-link-guest" href="{{ jukebox_status.guest_url }}" target="_blank" rel="noopener">{{ jukebox_status.guest_url }}</a></span>
+                <span><strong>Stand:</strong> <code id="jb-stat-commit">{{ jukebox_status.commit or '–' }}</code></span>
+              </div>
+
+              <div class="row-actions">
+                <button type="button" id="btn-jb-start" class="outline">Start</button>
+                <button type="button" id="btn-jb-stop" class="secondary outline">Stop</button>
+                <button type="button" id="btn-jb-restart" class="secondary outline">Neustart</button>
+                <button type="button" id="btn-jb-update" class="secondary outline">Jukebox updaten</button>
+                <button type="button" id="btn-jb-refresh" class="secondary outline">Status aktualisieren</button>
+              </div>
+
+              <hr>
+
+              <div class="row-actions" style="justify-content: space-between;">
+                <strong style="font-size: 0.92rem;">Jukebox-Logs (<code>jukebox.log</code>)</strong>
+                <div style="display: flex; gap: 0.65rem; align-items: center; flex-wrap: wrap;">
+                  <label style="margin: 0; display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.85rem;">
+                    <input type="checkbox" id="jb-logs-follow" role="switch" style="margin: 0;">
+                    Live-Log (Auto-Follow)
+                  </label>
+                  <button type="button" id="btn-jb-logs" class="secondary outline" style="padding: 0.3rem 0.7rem; font-size: 0.82rem;">
+                    Letzte 40 Zeilen laden
+                  </button>
+                </div>
+              </div>
+              <pre class="log-console" id="jb-log-console">Klicke auf „Letzte 40 Zeilen laden“ oder aktiviere Live-Log...</pre>
+            </div>
+
+            <!-- Live-Installations-/Update-Log -->
+            <div id="jb-install-log-wrap" hidden style="margin-top: 1rem;">
+              <strong id="jb-install-status-label" style="font-size: 0.9rem;">Installation l&auml;uft...</strong>
+              <pre class="log-console" id="jb-install-console"></pre>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <!-- ================================================================= -->
+      <!-- TAB 2: HARDWARE (Display, Touch, Audio – einklappbar)             -->
+      <!-- ================================================================= -->
+      <section class="tab-panel" data-tab-panel="hardware" hidden>
+        <div class="accordion-controls">
+          <button type="button" class="outline secondary" data-acc-action="expand" data-acc-scope="hardware">Alle aufklappen</button>
+          <button type="button" class="outline secondary" data-acc-action="collapse" data-acc-scope="hardware">Alle zuklappen</button>
+        </div>
+
+        <!-- Display -->
+        <details class="section-card" data-section="display" data-acc-group="hardware">
+          <summary>
+            <span class="summary-title">Display-Konfiguration</span>
+            <span class="summary-meta" id="meta-display">
+              {{ config.display.primary_output or 'Auto' }} &middot; {{ config.display.resolution }} &middot; {{ config.display.rotation }}
+            </span>
+          </summary>
+          <div class="section-body">
+            <div id="display-alert" class="hw-alert" {% if hardware.displays.available and hardware.displays.displays %}hidden{% endif %}>
+              {% if not hardware.displays.available %}
+                X11 / xrandr derzeit nicht erreichbar: {{ hardware.displays.error }}
+              {% else %}
+                Derzeit ist kein Monitor verbunden. Einstellungen k&ouml;nnen dennoch gespeichert werden.
+              {% endif %}
+            </div>
+
+            <div class="grid">
+              <label for="primary-output">
+                Prim&auml;res Display
+                <select id="primary-output" name="primary_output"></select>
+              </label>
+
+              <label for="display-resolution">
+                Aufl&ouml;sung
+                <select id="display-resolution" name="resolution"></select>
+              </label>
+
+              <label for="display-rotation">
+                Drehung
+                <select id="display-rotation" name="rotation">
+                  <option value="normal"   {{ 'selected' if config.display.rotation == 'normal' }}>0&deg; (Normal)</option>
+                  <option value="right"    {{ 'selected' if config.display.rotation == 'right' }}>90&deg; (Rechts)</option>
+                  <option value="inverted" {{ 'selected' if config.display.rotation == 'inverted' }}>180&deg; (Kopfstehend)</option>
+                  <option value="left"     {{ 'selected' if config.display.rotation == 'left' }}>270&deg; (Links)</option>
+                </select>
+              </label>
+            </div>
+
+            <hr>
+
+            <div class="grid">
+              <label for="secondary-output">
+                Zweites Display (optional)
+                <select id="secondary-output" name="secondary_output"></select>
+              </label>
+
+              <label for="secondary-mode">
+                Modus Zweitdisplay
+                <select id="secondary-mode" name="secondary_mode">
+                  <option value="off"    {{ 'selected' if config.display.secondary_mode == 'off' }}>Aus (deaktiviert)</option>
+                  <option value="right"  {{ 'selected' if config.display.secondary_mode == 'right' }}>Rechts erweitern</option>
+                  <option value="left"   {{ 'selected' if config.display.secondary_mode == 'left' }}>Links erweitern</option>
+                  <option value="mirror" {{ 'selected' if config.display.secondary_mode == 'mirror' }}>Spiegeln (Mirror)</option>
+                </select>
+              </label>
+            </div>
+          </div>
+        </details>
+
+        <!-- Touch -->
+        <details class="section-card" data-section="touch" data-acc-group="hardware">
+          <summary>
+            <span class="summary-title">Touch-Ger&auml;t &amp; Kalibrierung</span>
+            <span class="summary-meta" id="meta-touch">
+              {{ config.touch.device or 'Kein Touch' }} &middot; {{ 'Auto' if config.touch.rotation in ('auto', '0') else '+' + config.touch.rotation + '°' }}
+            </span>
+          </summary>
+          <div class="section-body">
+            <div id="touch-alert" class="hw-alert" {% if hardware.touch.available and hardware.touch.devices %}hidden{% endif %}>
+              {% if not hardware.touch.available %}
+                xinput derzeit nicht erreichbar: {{ hardware.touch.error }}
+              {% else %}
+                Keine Touch-/Pointer-Eingabeger&auml;te erkannt.
+              {% endif %}
+            </div>
+
+            <div class="grid">
+              <label for="touch-device">
+                Touch-Eingabeger&auml;t
+                <select id="touch-device" name="touch_device"></select>
+              </label>
+
+              <label for="touch-rotation">
+                Touch-Korrektur
+                <select id="touch-rotation" name="touch_rotation">
+                  <option value="auto" {{ 'selected' if config.touch.rotation in ('auto', '0') }}>Automatisch (folgt Display-Drehung)</option>
+                  <option value="90"   {{ 'selected' if config.touch.rotation == '90' }}>+90&deg; Korrektur (verdrehtes Panel)</option>
+                  <option value="180"  {{ 'selected' if config.touch.rotation == '180' }}>+180&deg; Korrektur (kopfstehendes Panel)</option>
+                  <option value="270"  {{ 'selected' if config.touch.rotation == '270' }}>+270&deg; Korrektur (verdrehtes Panel)</option>
+                </select>
+              </label>
+            </div>
+            <small class="helper-text">
+              Bei <strong>Automatisch</strong> &uuml;bernimmt <code>xinput map-to-output</code> die Display-Drehung direkt. Eine Korrektur ist nur bei physisch verdreht eingebauten Touch-Panels n&ouml;tig.
+            </small>
+
+            <div class="row-actions">
+              <button
+                type="button"
+                id="btn-touch-test"
+                class="outline {{ 'active-test' if hardware.system.touch_test_active }}"
+                data-active="{{ 'true' if hardware.system.touch_test_active else 'false' }}"
+              >
+                {% if hardware.system.touch_test_active %}
+                  Touch-Ecken-Test beenden
+                {% else %}
+                  Touch-Ecken-Test starten
+                {% endif %}
+              </button>
+            </div>
+          </div>
+        </details>
+
+        <!-- Audio -->
+        <details class="section-card" data-section="audio" data-acc-group="hardware">
+          <summary>
+            <span class="summary-title">Audio-Ausgabe</span>
+            <span class="summary-meta" id="meta-audio">{{ config.audio.volume }} %</span>
+          </summary>
+          <div class="section-body">
+            <div id="audio-alert" class="hw-alert" {% if hardware.audio.available and hardware.audio.cards %}hidden{% endif %}>
+              {% if not hardware.audio.available %}
+                PipeWire / pactl derzeit nicht erreichbar: {{ hardware.audio.error }}
+              {% else %}
+                Keine Soundkarten erkannt.
+              {% endif %}
+            </div>
+
+            <div class="grid">
+              <label for="audio-card">
+                Soundkarte
+                <select id="audio-card" name="audio_card"></select>
+              </label>
+
+              <label for="audio-profile">
+                Ausgabe-Profil (HDMI vs. Line-Out)
+                <select id="audio-profile" name="audio_profile"></select>
+              </label>
+            </div>
+
+            <div>
+              <div class="volume-header">
+                <label for="audio-volume" style="margin: 0;">Lautst&auml;rke</label>
+                <span class="volume-value" id="audio-volume-label">{{ config.audio.volume }} %</span>
+              </div>
               <input
-                type="number"
-                id="splash-seconds"
-                name="splash_seconds"
+                type="range"
+                id="audio-volume"
+                name="audio_volume"
                 min="0"
-                max="120"
+                max="100"
                 step="1"
-                value="{{ config.splash_seconds }}"
+                value="{{ config.audio.volume }}"
               >
-            </label>
+            </div>
+
+            <div class="row-actions">
+              <button type="button" id="btn-test-audio" class="secondary outline">
+                Test-Ton abspielen
+              </button>
+            </div>
           </div>
-          <small class="helper-text">
-            <code>0</code> deaktiviert die Start-Anzeige. Bei <code>15</code> werden ID, Hostname, IP und QR-Code 15&nbsp;Sekunden lang angezeigt.
-          </small>
+        </details>
+      </section>
 
-          <label for="wallpaper-url">
-            Hintergrundbild-URL (optional, lokal zwischengespeichert)
-            <input
-              type="url"
-              id="wallpaper-url"
-              name="wallpaper_url"
-              value="{{ config.wallpaper_url }}"
-              placeholder="https://images.unsplash.com/photo-1493606278519-11aa9f86e40a?auto=format&fit=crop&w=1920&q=85"
-            >
-          </label>
+      <!-- ================================================================= -->
+      <!-- TAB 3: ZEITPLAN (Monitor Ein/Aus)                                 -->
+      <!-- ================================================================= -->
+      <section class="tab-panel" data-tab-panel="schedule" hidden>
+        <article class="flat-card">
+          <header>
+            <h2>Zeitplan (Monitor Ein/Aus)</h2>
+            <small id="meta-schedule">
+              {% set ss = hardware.system.schedule_status %}
+              {% if not config.schedule.enabled %}
+                Deaktiviert (immer ein)
+              {% else %}
+                {{ 'Standby' if ss.all_off else 'Aktiv' }}{% if ss.next_change_primary %} &middot; {{ ss.next_change_primary }}{% endif %}
+              {% endif %}
+            </small>
+          </header>
 
-          <div class="grid">
-            <label style="display: flex; align-items: center; gap: 0.5rem; margin-top: 0.25rem;">
-              <input type="checkbox" id="gesture-enabled" role="switch" {{ 'checked' if config.gesture_enabled }}>
-              <span><strong>Admin-Touch-Geste aktiv</strong> (4&times; Oben-Links &rarr; 4&times; Oben-Rechts zeigt Info-Overlay)</span>
-            </label>
-
-            <label for="lan-pin">
-              LAN/WLAN Zugangscode (Tailscale ohne Code)
-              <input
-                type="password"
-                id="lan-pin"
-                name="lan_pin"
-                value=""
-                placeholder="Unveraendert (Standard: 050477)"
-                autocomplete="new-password"
-              >
-            </label>
-          </div>
-
-          <div class="row-actions">
-            <button type="button" id="btn-restart-browser" class="secondary outline">
-              Browser neu starten
-            </button>
-            <a href="/splash" target="_blank" rel="noopener" role="button" class="secondary outline">
-              Start-Anzeige Vorschau
-            </a>
-          </div>
-        </div>
-      </details>
-
-      <!-- 2. Display-Konfiguration -->
-      <details class="section-card" data-section="display">
-        <summary>
-          <span class="summary-title">2. Display-Konfiguration</span>
-          <span class="summary-meta" id="meta-display">
-            {{ config.display.primary_output or 'Auto' }} &middot; {{ config.display.resolution }} &middot; {{ config.display.rotation }}
-          </span>
-        </summary>
-        <div class="section-body">
-          <div id="display-alert" class="hw-alert" {% if hardware.displays.available and hardware.displays.displays %}hidden{% endif %}>
-            {% if not hardware.displays.available %}
-              X11 / xrandr derzeit nicht erreichbar: {{ hardware.displays.error }}
-            {% else %}
-              Derzeit ist kein Monitor verbunden. Einstellungen k&ouml;nnen dennoch gespeichert werden.
-            {% endif %}
-          </div>
-
-          <div class="grid">
-            <label for="primary-output">
-              Prim&auml;res Display
-              <select id="primary-output" name="primary_output"></select>
-            </label>
-
-            <label for="display-resolution">
-              Aufl&ouml;sung
-              <select id="display-resolution" name="resolution"></select>
-            </label>
-
-            <label for="display-rotation">
-              Drehung
-              <select id="display-rotation" name="rotation">
-                <option value="normal"   {{ 'selected' if config.display.rotation == 'normal' }}>0&deg; (Normal)</option>
-                <option value="right"    {{ 'selected' if config.display.rotation == 'right' }}>90&deg; (Rechts)</option>
-                <option value="inverted" {{ 'selected' if config.display.rotation == 'inverted' }}>180&deg; (Kopfstehend)</option>
-                <option value="left"     {{ 'selected' if config.display.rotation == 'left' }}>270&deg; (Links)</option>
-              </select>
-            </label>
-          </div>
-
-          <hr>
-
-          <div class="grid">
-            <label for="secondary-output">
-              Zweites Display (optional)
-              <select id="secondary-output" name="secondary_output"></select>
-            </label>
-
-            <label for="secondary-mode">
-              Modus Zweitdisplay
-              <select id="secondary-mode" name="secondary_mode">
-                <option value="off"    {{ 'selected' if config.display.secondary_mode == 'off' }}>Aus (deaktiviert)</option>
-                <option value="right"  {{ 'selected' if config.display.secondary_mode == 'right' }}>Rechts erweitern</option>
-                <option value="left"   {{ 'selected' if config.display.secondary_mode == 'left' }}>Links erweitern</option>
-                <option value="mirror" {{ 'selected' if config.display.secondary_mode == 'mirror' }}>Spiegeln (Mirror)</option>
-              </select>
-            </label>
-          </div>
-        </div>
-      </details>
-
-      <!-- 3. Zeitplan (Monitor Ein/Aus) -->
-      <details class="section-card" data-section="schedule">
-        <summary>
-          <span class="summary-title">3. Zeitplan (Monitor Ein/Aus)</span>
-          <span class="summary-meta" id="meta-schedule">
-            {% set ss = hardware.system.schedule_status %}
-            {% if not config.schedule.enabled %}
-              Deaktiviert (immer ein)
-            {% else %}
-              {{ 'Standby' if ss.all_off else 'Aktiv' }}{% if ss.next_change_primary %} &middot; {{ ss.next_change_primary }}{% endif %}
-            {% endif %}
-          </span>
-        </summary>
-        <div class="section-body">
           {% set ss = hardware.system.schedule_status %}
           <div class="net-strip" id="schedule-status-strip">
             <span><strong>Kiosk-Zeit:</strong> <code id="sched-clock">{{ ss.local_day }} {{ ss.local_time }}</code> (<span id="sched-tz-label">{{ ss.timezone }}</span>)</span>
@@ -815,7 +1130,6 @@
             </label>
           </div>
 
-          <!-- Primär / Gemeinsamer Zeitplan -->
           <div class="schedule-plan-box" id="schedule-box-primary">
             <div class="schedule-plan-header">
               <h3 id="schedule-primary-heading">Aktive Anzeigezeiten</h3>
@@ -837,7 +1151,6 @@
             <div class="day-grid" id="days-primary"></div>
           </div>
 
-          <!-- Sekundär-Display Zeitplan (nur bei scope == 'separate') -->
           <div class="schedule-plan-box" id="schedule-box-secondary" {% if config.schedule.scope != 'separate' %}hidden{% endif %}>
             <div class="schedule-plan-header">
               <h3>Zweites Display &ndash; Aktive Anzeigezeiten</h3>
@@ -873,115 +1186,149 @@
           <small class="helper-text" style="margin-top: 0.45rem; margin-bottom: 0;">
             Beim Wiedereinschalten werden Aufl&ouml;sung, Ausrichtung, Hintergrundbild, Touch-Kalibrierung und Audio automatisch komplett wiederhergestellt.
           </small>
+        </article>
+      </section>
+
+      <!-- ================================================================= -->
+      <!-- TAB 4: SYSTEM, SICHERHEIT & UPDATES                               -->
+      <!-- ================================================================= -->
+      <section class="tab-panel" data-tab-panel="system" hidden>
+        <div class="accordion-controls">
+          <button type="button" class="outline secondary" data-acc-action="expand" data-acc-scope="system">Alle aufklappen</button>
+          <button type="button" class="outline secondary" data-acc-action="collapse" data-acc-scope="system">Alle zuklappen</button>
         </div>
-      </details>
 
-      <!-- 4. Touch-Geraet & Kalibrierung -->
-      <details class="section-card" data-section="touch">
-        <summary>
-          <span class="summary-title">4. Touch-Ger&auml;t &amp; Kalibrierung</span>
-          <span class="summary-meta" id="meta-touch">
-            {{ config.touch.device or 'Kein Touch' }} &middot; {{ 'Auto' if config.touch.rotation in ('auto', '0') else '+' + config.touch.rotation + '°' }}
-          </span>
-        </summary>
-        <div class="section-body">
-          <div id="touch-alert" class="hw-alert" {% if hardware.touch.available and hardware.touch.devices %}hidden{% endif %}>
-            {% if not hardware.touch.available %}
-              xinput derzeit nicht erreichbar: {{ hardware.touch.error }}
-            {% else %}
-              Keine Touch-/Pointer-Eingabeger&auml;te erkannt.
-            {% endif %}
-          </div>
-
-          <div class="grid">
-            <label for="touch-device">
-              Touch-Eingabeger&auml;t
-              <select id="touch-device" name="touch_device"></select>
-            </label>
-
-            <label for="touch-rotation">
-              Touch-Korrektur
-              <select id="touch-rotation" name="touch_rotation">
-                <option value="auto" {{ 'selected' if config.touch.rotation in ('auto', '0') }}>Automatisch (folgt Display-Drehung)</option>
-                <option value="90"   {{ 'selected' if config.touch.rotation == '90' }}>+90&deg; Korrektur (verdrehtes Panel)</option>
-                <option value="180"  {{ 'selected' if config.touch.rotation == '180' }}>+180&deg; Korrektur (kopfstehendes Panel)</option>
-                <option value="270"  {{ 'selected' if config.touch.rotation == '270' }}>+270&deg; Korrektur (verdrehtes Panel)</option>
-              </select>
-            </label>
-          </div>
-          <small class="helper-text">
-            Bei <strong>Automatisch</strong> &uuml;bernimmt <code>xinput map-to-output</code> die Display-Drehung direkt. Eine Korrektur ist nur bei physisch verdreht eingebauten Touch-Panels n&ouml;tig.
-          </small>
-
-          <div class="row-actions">
-            <button
-              type="button"
-              id="btn-touch-test"
-              class="outline {{ 'active-test' if hardware.system.touch_test_active }}"
-              data-active="{{ 'true' if hardware.system.touch_test_active else 'false' }}"
-            >
-              {% if hardware.system.touch_test_active %}
-                Touch-Ecken-Test beenden
-              {% else %}
-                Touch-Ecken-Test starten
+        <details class="section-card" data-section="identity" data-acc-group="system">
+          <summary>
+            <span class="summary-title">Kennung, Start-Anzeige &amp; Sicherheit</span>
+            <span class="summary-meta" id="meta-identity">ID {{ config.device_id }} &middot; Splash {{ config.splash_seconds }}s</span>
+          </summary>
+          <div class="section-body">
+            <div class="net-strip" id="net-strip">
+              <span><strong>mDNS:</strong> <code id="info-mdns">{{ hardware.system.mdns_url }}</code></span>
+              {% if hardware.system.lan_url %}
+              <span><strong>LAN:</strong> <code>{{ hardware.system.lan_url }}</code></span>
               {% endif %}
-            </button>
-          </div>
-        </div>
-      </details>
-
-      <!-- 5. Audio-Ausgabe -->
-      <details class="section-card" data-section="audio">
-        <summary>
-          <span class="summary-title">5. Audio-Ausgabe</span>
-          <span class="summary-meta" id="meta-audio">{{ config.audio.volume }} %</span>
-        </summary>
-        <div class="section-body">
-          <div id="audio-alert" class="hw-alert" {% if hardware.audio.available and hardware.audio.cards %}hidden{% endif %}>
-            {% if not hardware.audio.available %}
-              PipeWire / pactl derzeit nicht erreichbar: {{ hardware.audio.error }}
-            {% else %}
-              Keine Soundkarten erkannt.
-            {% endif %}
-          </div>
-
-          <div class="grid">
-            <label for="audio-card">
-              Soundkarte
-              <select id="audio-card" name="audio_card"></select>
-            </label>
-
-            <label for="audio-profile">
-              Ausgabe-Profil (HDMI vs. Line-Out)
-              <select id="audio-profile" name="audio_profile"></select>
-            </label>
-          </div>
-
-          <div>
-            <div class="volume-header">
-              <label for="audio-volume" style="margin: 0;">Lautst&auml;rke</label>
-              <span class="volume-value" id="audio-volume-label">{{ config.audio.volume }} %</span>
+              {% if hardware.system.tailscale_url %}
+              <span><strong>Tailscale:</strong> <code>{{ hardware.system.tailscale_url }}</code></span>
+              {% endif %}
             </div>
-            <input
-              type="range"
-              id="audio-volume"
-              name="audio_volume"
-              min="0"
-              max="100"
-              step="1"
-              value="{{ config.audio.volume }}"
-            >
-          </div>
 
-          <div class="row-actions">
-            <button type="button" id="btn-test-audio" class="secondary outline">
-              Test-Ton abspielen
-            </button>
-          </div>
-        </div>
-      </details>
+            <div class="grid">
+              <label for="device-id">
+                Kiosk-ID (4 Zeichen, z.&nbsp;B. f&uuml;r mDNS &amp; Web-App)
+                <div class="inline-input-group">
+                  <input
+                    type="text"
+                    id="device-id"
+                    name="device_id"
+                    value="{{ config.device_id }}"
+                    maxlength="12"
+                    placeholder="K7M4"
+                  >
+                  <button type="button" id="btn-gen-id" class="secondary outline" title="Neue 4-stellige ID erzeugen">
+                    Neu
+                  </button>
+                </div>
+              </label>
 
-      <!-- Speichern-Leiste -->
+              <label for="splash-seconds">
+                Start-Info-Anzeige nach Boot / Neustart (Sekunden)
+                <input
+                  type="number"
+                  id="splash-seconds"
+                  name="splash_seconds"
+                  min="0"
+                  max="120"
+                  step="1"
+                  value="{{ config.splash_seconds }}"
+                >
+              </label>
+            </div>
+            <small class="helper-text">
+              <code>0</code> deaktiviert die Start-Anzeige. Bei <code>15</code> werden ID, Hostname, IP und QR-Code 15&nbsp;Sekunden lang angezeigt.
+            </small>
+
+            <label for="wallpaper-url">
+              Hintergrundbild-URL (optional, lokal zwischengespeichert)
+              <input
+                type="url"
+                id="wallpaper-url"
+                name="wallpaper_url"
+                value="{{ config.wallpaper_url }}"
+                placeholder="https://images.unsplash.com/photo-1493606278519-11aa9f86e40a?auto=format&fit=crop&w=1920&q=85"
+              >
+            </label>
+
+            <div class="grid">
+              <label style="display: flex; align-items: center; gap: 0.5rem; margin-top: 0.25rem;">
+                <input type="checkbox" id="gesture-enabled" role="switch" {{ 'checked' if config.gesture_enabled }}>
+                <span><strong>Admin-Touch-Geste aktiv</strong> (4&times; Oben-Links &rarr; 4&times; Oben-Rechts zeigt Info-Overlay)</span>
+              </label>
+
+              <label for="lan-pin">
+                LAN/WLAN Zugangscode (Tailscale ohne Code)
+                <input
+                  type="password"
+                  id="lan-pin"
+                  name="lan_pin"
+                  value=""
+                  placeholder="Unveraendert (Standard: 050477)"
+                  autocomplete="new-password"
+                >
+              </label>
+            </div>
+          </div>
+        </details>
+
+        <details class="section-card" data-section="updates" data-acc-group="system">
+          <summary>
+            <span class="summary-title">kiosX Updates &amp; Stromversorgung</span>
+            <span class="summary-meta" id="meta-updates">{{ hardware.system.version_display }} &middot; {{ hardware.system.branch }}</span>
+          </summary>
+          <div class="section-body">
+            <div id="update-status-box" class="net-strip" style="flex-direction: column; gap: 0.4rem;">
+              <div>
+                <strong>Installierte Version:</strong>
+                <code>{{ hardware.system.version_display }}</code>
+                {% if hardware.system.commit_date %}
+                <small style="opacity: 0.75;">({{ hardware.system.commit_date }})</small>
+                {% endif %}
+              </div>
+              <div id="update-status-text" style="opacity: 0.85;">
+                Klicke auf &bdquo;Nach Updates suchen&ldquo;, um den Stand auf GitHub zu pr&uuml;fen.
+              </div>
+              <ul id="update-changelog" hidden style="margin: 0.35rem 0 0 1.2rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem;"></ul>
+            </div>
+
+            <div class="row-actions">
+              <button type="button" id="btn-check-update" class="secondary outline">
+                Nach Updates suchen
+              </button>
+              <button type="button" id="btn-apply-update" class="outline" disabled>
+                Update installieren
+              </button>
+            </div>
+
+            <hr>
+
+            <div class="row-actions">
+              <strong style="font-size: 0.9rem; margin-right: 0.25rem;">System-Steuerung:</strong>
+              <button type="button" id="btn-restart-browser-sys" class="secondary outline">
+                Browser neu starten
+              </button>
+              <button type="button" id="btn-sys-reboot" class="secondary outline">
+                Kiosk neu starten
+              </button>
+              <button type="button" id="btn-sys-shutdown" class="outline btn-danger">
+                Herunterfahren
+              </button>
+            </div>
+          </div>
+        </details>
+      </section>
+
+      <!-- Speichern-Leiste (immer erreichbar ueber alle Tabs) -->
       <div class="save-bar">
         <span class="save-hint">
           Konfiguration: <code>{{ hardware.system.config_path }}</code>
@@ -991,50 +1338,6 @@
         </button>
       </div>
     </form>
-
-    <!-- 6. System & Updates -->
-    <details class="section-card" data-section="updates" style="margin-top: 1.15rem;">
-      <summary>
-        <span class="summary-title">6. System &amp; Updates</span>
-        <span class="summary-meta" id="meta-updates">{{ hardware.system.version_display }} &middot; {{ hardware.system.branch }}</span>
-      </summary>
-      <div class="section-body">
-        <div id="update-status-box" class="net-strip" style="flex-direction: column; gap: 0.4rem;">
-          <div>
-            <strong>Installierte Version:</strong>
-            <code>{{ hardware.system.version_display }}</code>
-            {% if hardware.system.commit_date %}
-            <small style="opacity: 0.75;">({{ hardware.system.commit_date }})</small>
-            {% endif %}
-          </div>
-          <div id="update-status-text" style="opacity: 0.85;">
-            Klicke auf &bdquo;Nach Updates suchen&ldquo;, um den Stand auf GitHub zu pr&uuml;fen.
-          </div>
-          <ul id="update-changelog" hidden style="margin: 0.35rem 0 0 1.2rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem;"></ul>
-        </div>
-
-        <div class="row-actions">
-          <button type="button" id="btn-check-update" class="secondary outline">
-            Nach Updates suchen
-          </button>
-          <button type="button" id="btn-apply-update" class="outline" disabled>
-            Update installieren
-          </button>
-        </div>
-
-        <hr>
-
-        <div class="row-actions">
-          <strong style="font-size: 0.9rem; margin-right: 0.25rem;">System-Steuerung:</strong>
-          <button type="button" id="btn-sys-reboot" class="secondary outline">
-            Kiosk neu starten
-          </button>
-          <button type="button" id="btn-sys-shutdown" class="outline btn-danger">
-            Herunterfahren
-          </button>
-        </div>
-      </div>
-    </details>
   </main>
 
   <!-- Touch-Tastatur (nur im lokalen Kiosk-Modus ?local_ui=1 nutzbar) -->
@@ -1050,6 +1353,7 @@
   <script>
     let currentConfig = {{ config | tojson }};
     let currentHardware = {{ hardware | tojson }};
+    let currentJukebox = {{ jukebox_status | tojson }};
     const SCHEDULE_PRESETS = {{ schedule_presets | tojson }};
 
     const DAY_DEFS = [
@@ -1061,7 +1365,8 @@
       { key: "sat", label: "Sa" },
       { key: "sun", label: "So" },
     ];
-    const STORAGE_KEY_SECTIONS = "kiosx_open_sections_v1";
+    const STORAGE_KEY_SECTIONS = "kiosx_open_sections_v2";
+    const STORAGE_KEY_TAB = "kiosx_active_tab_v1";
     const ID_ALPHABET = "23456789ABCDEFGHJKMNPQRSTVWXYZ";
     const $ = (id) => document.getElementById(id);
 
@@ -1112,6 +1417,33 @@
     }
 
     // -------------------------------------------------------------------------
+    // 4-Tab Navigation (persistiert in localStorage)
+    // -------------------------------------------------------------------------
+    const tabButtons = Array.from(document.querySelectorAll(".tab-btn"));
+    const tabPanels = Array.from(document.querySelectorAll(".tab-panel"));
+
+    function activateTab(tabKey, persist = true) {
+      tabButtons.forEach((b) => b.classList.toggle("active", b.dataset.tab === tabKey));
+      tabPanels.forEach((p) => { p.hidden = p.dataset.tabPanel !== tabKey; });
+      if (persist) {
+        try { localStorage.setItem(STORAGE_KEY_TAB, tabKey); } catch (_) {}
+      }
+    }
+
+    tabButtons.forEach((btn) => {
+      btn.addEventListener("click", () => activateTab(btn.dataset.tab));
+    });
+
+    (function restoreTab() {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY_TAB);
+        if (saved && tabPanels.some((p) => p.dataset.tabPanel === saved)) {
+          activateTab(saved, false);
+        }
+      } catch (_) {}
+    })();
+
+    // -------------------------------------------------------------------------
     // Einklappbare Bloecke (initial alles zu, ausser localStorage hat Zustand)
     // -------------------------------------------------------------------------
     const allSections = Array.from(document.querySelectorAll("details.section-card"));
@@ -1126,7 +1458,7 @@
     function restoreOpenSections() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY_SECTIONS);
-        if (!raw) return; // Initial: alles zugeklappt
+        if (!raw) return;
         const openKeys = JSON.parse(raw);
         if (!Array.isArray(openKeys)) return;
         allSections.forEach((el) => {
@@ -1137,19 +1469,18 @@
 
     allSections.forEach((el) => el.addEventListener("toggle", saveOpenSections));
 
-    $("btn-expand-all").addEventListener("click", () => {
-      allSections.forEach((el) => { el.open = true; });
-      saveOpenSections();
-    });
-
-    $("btn-collapse-all").addEventListener("click", () => {
-      allSections.forEach((el) => { el.open = false; });
-      saveOpenSections();
+    document.querySelectorAll("button[data-acc-action]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const expand = btn.dataset.accAction === "expand";
+        const scope = btn.dataset.accScope;
+        allSections
+          .filter((el) => el.dataset.accGroup === scope)
+          .forEach((el) => { el.open = expand; });
+        saveOpenSections();
+      });
     });
 
     function refreshSectionSummaries() {
-      $("meta-url").textContent = $("kiosk-url").value.trim() || "–";
-
       const pOut = $("primary-output").value || "Auto";
       const res = $("display-resolution").value || "auto";
       const rotLabels = { normal: "0°", right: "90°", inverted: "180°", left: "270°" };
@@ -1161,6 +1492,177 @@
       $("meta-touch").textContent = `${tDev} · ${tRot}`;
 
       $("meta-audio").textContent = `${$("audio-volume").value} %`;
+      $("meta-identity").textContent = `ID ${$("device-id").value.trim().toUpperCase() || "–"} · Splash ${$("splash-seconds").value || 0}s`;
+    }
+
+    // -------------------------------------------------------------------------
+    // Kiosk-Modus (Webseite vs. Party-Jukebox) & Jukebox-Steuerung
+    // -------------------------------------------------------------------------
+    function selectKioskMode(mode) {
+      $("kiosk-mode").value = mode;
+      document.querySelectorAll(".mode-card").forEach((card) => {
+        card.classList.toggle("selected", card.dataset.selectMode === mode);
+      });
+      $("mode-panel-website").hidden = mode !== "website";
+      $("mode-panel-jukebox").hidden = mode !== "jukebox";
+      $("header-mode-pill").textContent = mode === "jukebox" ? "Party-Jukebox" : "Webseite";
+    }
+
+    document.querySelectorAll(".mode-card").forEach((card) => {
+      card.addEventListener("click", () => selectKioskMode(card.dataset.selectMode));
+      card.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          selectKioskMode(card.dataset.selectMode);
+        }
+      });
+    });
+
+    function renderJukeboxStatus(jb) {
+      if (!jb) return;
+      currentJukebox = jb;
+      $("jb-not-installed").hidden = Boolean(jb.installed);
+      $("jb-installed").hidden = !jb.installed;
+
+      const dotCls = jb.running ? "ok" : (jb.installed ? "warn" : "err");
+      const badgeTxt = jb.running ? "Läuft" : (jb.installed ? "Installiert" : "Nicht installiert");
+      $("mode-card-jb-badge").innerHTML = `<span class="dot ${dotCls}"></span>${badgeTxt}`;
+
+      $("jb-stat-run").textContent = jb.running ? (jb.healthy ? "LÄUFT (OK)" : "LÄUFT (startet...)") : "GESTOPPT";
+      $("jb-stat-pid").textContent = jb.running
+        ? `PID ${(jb.pids || []).join(", ")} (${jb.uptime || "–"})`
+        : "–";
+      const lib = jb.library || {};
+      $("jb-stat-lib").textContent = `${lib.total_tracks || 0} Songs (${lib.categories || 0} Kat., ${lib.basis_tracks || 0} Basis)`;
+      const cli = jb.clients || {};
+      $("jb-stat-cli").textContent = `${cli.total || 0} (K:${cli.kiosk || 0} / G:${cli.guest || 0} / A:${cli.admin || 0})`;
+      $("jb-stat-commit").textContent = jb.commit || "–";
+
+      if (jb.kiosk_url) { $("jb-link-kiosk").href = jb.kiosk_url; $("jb-link-kiosk").textContent = jb.kiosk_url; }
+      if (jb.admin_url) { $("jb-link-admin").href = jb.admin_url; $("jb-link-admin").textContent = jb.admin_url; }
+      if (jb.guest_url) { $("jb-link-guest").href = jb.guest_url; $("jb-link-guest").textContent = jb.guest_url; }
+    }
+
+    let jbInstallTimer = null;
+    async function pollJukeboxInstall() {
+      try {
+        const res = await fetch("/api/apps/jukebox/install-log", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        $("jb-install-log-wrap").hidden = false;
+        $("jb-install-status-label").textContent = data.message || `Status: ${data.state}`;
+        const con = $("jb-install-console");
+        con.textContent = data.log || "Warte auf Ausgabe...";
+        con.scrollTop = con.scrollHeight;
+        if (data.jukebox) renderJukeboxStatus(data.jukebox);
+
+        if (data.state === "running") {
+          jbInstallTimer = setTimeout(pollJukeboxInstall, 1500);
+        } else {
+          jbInstallTimer = null;
+          showToast(data.message || "Installation beendet.", data.state === "done" ? "success" : "error");
+        }
+      } catch (_) {
+        jbInstallTimer = setTimeout(pollJukeboxInstall, 2500);
+      }
+    }
+
+    async function startJukeboxInstall(btn) {
+      setBusy(btn, true, "Starte Installation...");
+      try {
+        const res = await fetch("/api/apps/jukebox/install", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            music_dir: $("jb-music-dir").value.trim() || "/srv/musik",
+            port: parseInt($("jb-port").value, 10) || 8000,
+            activate_mode: true,
+            start_after: true,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          showToast(data.message || "Installation fehlgeschlagen.", "error");
+        } else {
+          showToast(data.message, "info");
+          $("jb-install-log-wrap").hidden = false;
+          if (!jbInstallTimer) pollJukeboxInstall();
+        }
+      } catch (err) {
+        showToast(`Netzwerkfehler: ${err.message}`, "error");
+      } finally {
+        setBusy(btn, false);
+      }
+    }
+
+    async function runJukeboxAction(action, btn) {
+      setBusy(btn, true, "Arbeite...");
+      try {
+        const res = await fetch("/api/apps/jukebox/action", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action }),
+        });
+        const data = await res.json();
+        if (data.jukebox) renderJukeboxStatus(data.jukebox);
+        showToast(data.message || `Jukebox ${action} ausgefuehrt.`, res.ok && data.ok ? "success" : "error");
+        if (action === "update" && data.ok && !jbInstallTimer) {
+          $("jb-install-log-wrap").hidden = false;
+          pollJukeboxInstall();
+        }
+      } catch (err) {
+        showToast(`Netzwerkfehler: ${err.message}`, "error");
+      } finally {
+        setBusy(btn, false);
+      }
+    }
+
+    async function fetchJukeboxLogs(silent = false) {
+      try {
+        const res = await fetch("/api/apps/jukebox/logs?lines=40", { cache: "no-store" });
+        const data = await res.json();
+        const con = $("jb-log-console");
+        con.textContent = data.content || "(keine Logs)";
+        con.scrollTop = con.scrollHeight;
+      } catch (err) {
+        if (!silent) showToast(`Fehler beim Laden der Logs: ${err.message}`, "error");
+      }
+    }
+
+    let jbLogTimer = null;
+    $("jb-logs-follow").addEventListener("change", (e) => {
+      if (e.target.checked) {
+        fetchJukeboxLogs(true);
+        jbLogTimer = setInterval(() => fetchJukeboxLogs(true), 2000);
+      } else if (jbLogTimer) {
+        clearInterval(jbLogTimer);
+        jbLogTimer = null;
+      }
+    });
+
+    $("btn-jb-install").addEventListener("click", (e) => startJukeboxInstall(e.currentTarget));
+    $("btn-jb-start").addEventListener("click", (e) => runJukeboxAction("start", e.currentTarget));
+    $("btn-jb-stop").addEventListener("click", (e) => runJukeboxAction("stop", e.currentTarget));
+    $("btn-jb-restart").addEventListener("click", (e) => runJukeboxAction("restart", e.currentTarget));
+    $("btn-jb-update").addEventListener("click", (e) => runJukeboxAction("update", e.currentTarget));
+    $("btn-jb-logs").addEventListener("click", () => fetchJukeboxLogs(false));
+    $("btn-jb-refresh").addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      setBusy(btn, true, "Lade...");
+      try {
+        const res = await fetch("/api/apps/jukebox/status", { cache: "no-store" });
+        const data = await res.json();
+        if (data.jukebox) renderJukeboxStatus(data.jukebox);
+        showToast("Jukebox-Status aktualisiert.", "info");
+      } catch (err) {
+        showToast(`Fehler: ${err.message}`, "error");
+      } finally {
+        setBusy(btn, false);
+      }
+    });
+
+    if (currentJukebox && currentJukebox.install_state === "running") {
+      pollJukeboxInstall();
     }
 
     // -------------------------------------------------------------------------
@@ -1199,7 +1701,6 @@
         chk.addEventListener("change", onCustomChange);
         inpStart.addEventListener("change", onCustomChange);
         inpEnd.addEventListener("change", onCustomChange);
-
         container.appendChild(row);
       });
     }
@@ -1235,9 +1736,7 @@
 
       const sWrap = $("sched-state-s-wrap");
       sWrap.hidden = !ss.has_secondary;
-      if (ss.has_secondary) {
-        $("sched-state-s").textContent = ss.secondary_on ? "Aktiv" : "Standby";
-      }
+      if (ss.has_secondary) $("sched-state-s").textContent = ss.secondary_on ? "Aktiv" : "Standby";
 
       const nextWrap = $("sched-next-wrap");
       if (ss.next_change_primary) {
@@ -1282,9 +1781,7 @@
       sel.addEventListener("change", (e) => {
         const target = e.target.dataset.presetTarget;
         const preset = e.target.value;
-        if (SCHEDULE_PRESETS[preset]) {
-          renderDayEditor(target, SCHEDULE_PRESETS[preset]);
-        }
+        if (SCHEDULE_PRESETS[preset]) renderDayEditor(target, SCHEDULE_PRESETS[preset]);
       });
     });
 
@@ -1294,12 +1791,8 @@
         const mode = btn.dataset.copyDays;
         const days = readDayEditor(target);
         const mon = days.mon || { enabled: true, start: "08:00", end: "18:00" };
-        const destKeys = mode === "weekdays"
-          ? ["mon", "tue", "wed", "thu", "fri"]
-          : DAY_DEFS.map((d) => d.key);
-        destKeys.forEach((k) => {
-          days[k] = { enabled: mon.enabled, start: mon.start, end: mon.end };
-        });
+        const destKeys = mode === "weekdays" ? ["mon", "tue", "wed", "thu", "fri"] : DAY_DEFS.map((d) => d.key);
+        destKeys.forEach((k) => { days[k] = { enabled: mon.enabled, start: mon.start, end: mon.end }; });
         renderDayEditor(target, days);
         $(`schedule-preset-${target}`).value = "custom";
         showToast(mode === "weekdays" ? "Montag auf Mo–Fr übertragen." : "Montag auf alle Tage übertragen.", "info");
@@ -1384,7 +1877,6 @@
         secondarySel.appendChild(savedSec);
       }
       secondarySel.value = selectedSecondary || "";
-
       populateResolutions(primarySel.value, selectedRes);
     }
 
@@ -1399,9 +1891,7 @@
       resSel.appendChild(autoOpt);
 
       let target = displays.find((d) => d.name === outputName);
-      if (!target && !outputName && displays.length > 0) {
-        target = displays[0];
-      }
+      if (!target && !outputName && displays.length > 0) target = displays[0];
 
       const modes = target ? target.resolutions : [];
       modes.forEach((m) => {
@@ -1490,7 +1980,6 @@
         cardSel.appendChild(savedOpt);
       }
       cardSel.value = selectedCard || "";
-
       populateAudioProfiles(cardSel.value, selectedProfile);
     }
 
@@ -1583,12 +2072,12 @@
       populateTouchDevices(currentConfig.touch.device);
       populateAudioCards(currentConfig.audio.card, currentConfig.audio.profile);
       initScheduleUI();
+      renderJukeboxStatus(currentJukebox);
       updateStatusBadges();
       refreshSectionSummaries();
       restoreOpenSections();
     }
 
-    // Event-Listener
     $("primary-output").addEventListener("change", (e) => {
       populateResolutions(e.target.value, "auto");
       refreshSectionSummaries();
@@ -1597,12 +2086,12 @@
     $("display-rotation").addEventListener("change", refreshSectionSummaries);
     $("touch-device").addEventListener("change", refreshSectionSummaries);
     $("touch-rotation").addEventListener("change", refreshSectionSummaries);
-    $("kiosk-url").addEventListener("input", refreshSectionSummaries);
+    $("device-id").addEventListener("input", refreshSectionSummaries);
+    $("splash-seconds").addEventListener("input", refreshSectionSummaries);
 
     $("audio-card").addEventListener("change", (e) => {
       const card = (currentHardware.audio.cards || []).find((c) => c.name === e.target.value);
-      const defaultProf = card ? card.active_profile : "";
-      populateAudioProfiles(e.target.value, defaultProf);
+      populateAudioProfiles(e.target.value, card ? card.active_profile : "");
     });
 
     $("audio-volume").addEventListener("input", (e) => {
@@ -1612,6 +2101,7 @@
 
     $("btn-gen-id").addEventListener("click", () => {
       $("device-id").value = randomShortId(4);
+      refreshSectionSummaries();
       showToast("Neue 4-stellige Kiosk-ID erzeugt (zum Uebernehmen speichern).", "info");
     });
 
@@ -1623,12 +2113,21 @@
 
       const payload = {
         device_id: $("device-id").value.trim().toUpperCase(),
+        mode: $("kiosk-mode").value,
         url: $("kiosk-url").value.trim(),
         splash_seconds: parseInt($("splash-seconds").value, 10) || 0,
         wallpaper_url: $("wallpaper-url").value.trim(),
         gesture_enabled: $("gesture-enabled").checked,
         auth: {
           lan_pin: $("lan-pin").value.trim(),
+        },
+        apps: {
+          jukebox: {
+            repo_url: (currentConfig.apps && currentConfig.apps.jukebox && currentConfig.apps.jukebox.repo_url) || "https://github.com/teletom/party-jukebox.git",
+            install_dir: (currentConfig.apps && currentConfig.apps.jukebox && currentConfig.apps.jukebox.install_dir) || "/opt/party-jukebox",
+            music_dir: $("jb-music-dir").value.trim() || "/srv/musik",
+            port: parseInt($("jb-port").value, 10) || 8000,
+          },
         },
         display: {
           primary_output: $("primary-output").value,
@@ -1681,6 +2180,7 @@
             if (data.info.mdns_url) $("info-mdns").textContent = data.info.mdns_url;
             if (data.info.schedule_status) updateScheduleStatusUI(data.info.schedule_status);
           }
+          if (data.jukebox) renderJukeboxStatus(data.jukebox);
           $("lan-pin").value = "";
           refreshSectionSummaries();
           const warnText = (data.warnings || []).join("\n");
@@ -1693,7 +2193,7 @@
       }
     });
 
-    // Test-Ton abspielen
+    // Audio-Test, Touch-Test, Browser-Neustart, Identify, Hardware-Refresh
     $("btn-test-audio").addEventListener("click", async () => {
       const btn = $("btn-test-audio");
       setBusy(btn, true, "Spiele Test-Ton...");
@@ -1708,7 +2208,6 @@
       }
     });
 
-    // Touch-Ecken-Test umschalten
     $("btn-touch-test").addEventListener("click", async () => {
       const btn = $("btn-touch-test");
       const currentlyActive = btn.dataset.active === "true";
@@ -1733,9 +2232,7 @@
       }
     });
 
-    // Browser neu starten
-    $("btn-restart-browser").addEventListener("click", async () => {
-      const btn = $("btn-restart-browser");
+    async function doRestartBrowser(btn) {
       setBusy(btn, true, "Starte neu...");
       try {
         const res = await fetch("/restart-browser", { method: "POST" });
@@ -1751,9 +2248,11 @@
       } finally {
         setBusy(btn, false);
       }
-    });
+    }
 
-    // ID & Kiosk-Infos fuer 10s am Display einblenden (ohne Browser-Neustart)
+    $("btn-restart-browser").addEventListener("click", (e) => doRestartBrowser(e.currentTarget));
+    $("btn-restart-browser-sys").addEventListener("click", (e) => doRestartBrowser(e.currentTarget));
+
     $("btn-identify").addEventListener("click", async () => {
       const btn = $("btn-identify");
       setBusy(btn, true, "Zeige an...");
@@ -1772,7 +2271,6 @@
       }
     });
 
-    // Hardware dynamisch neu einlesen
     $("btn-refresh-hw").addEventListener("click", async () => {
       const btn = $("btn-refresh-hw");
       setBusy(btn, true, "Lese Hardware...");
@@ -1781,16 +2279,9 @@
         const data = await res.json();
         if (res.ok && data.ok) {
           currentHardware = data.hardware;
-          const prevPrimary = $("primary-output").value;
-          const prevRes = $("display-resolution").value;
-          const prevSec = $("secondary-output").value;
-          const prevTouch = $("touch-device").value;
-          const prevCard = $("audio-card").value;
-          const prevProf = $("audio-profile").value;
-
-          populateDisplays(prevPrimary, prevRes, prevSec);
-          populateTouchDevices(prevTouch);
-          populateAudioCards(prevCard, prevProf);
+          populateDisplays($("primary-output").value, $("display-resolution").value, $("secondary-output").value);
+          populateTouchDevices($("touch-device").value);
+          populateAudioCards($("audio-card").value, $("audio-profile").value);
           updateStatusBadges();
           if (currentHardware.system && currentHardware.system.schedule_status) {
             updateScheduleStatusUI(currentHardware.system.schedule_status);
@@ -1808,7 +2299,7 @@
       }
     });
 
-    // Update-Pruefung & Installation
+    // Update-Pruefung, Installation & System-Power
     async function waitForServerBackOnline(maxTries = 35) {
       for (let i = 0; i < maxTries; i++) {
         await new Promise((r) => setTimeout(r, 1500));
@@ -1903,8 +2394,39 @@
       }
     });
 
-    // Lokaler Kiosk-Touch-Modus (?local_ui=1): "Zurueck zum Kiosk" + Touch-Tastatur
-    // Hinweis: Am Smartphone und Desktop ist ?local_ui=1 NICHT aktiv -> dort bleibt die native Tastatur unberuehrt!
+    async function triggerSystemPower(action, btn) {
+      const confirmMsg = action === "reboot"
+        ? "Kiosk-Rechner jetzt wirklich neu starten?"
+        : "Kiosk-Rechner jetzt wirklich herunterfahren (ausschalten)?";
+      if (!window.confirm(confirmMsg)) return;
+
+      setBusy(btn, true, action === "reboot" ? "Starte neu..." : "Fahre herunter...");
+      try {
+        const res = await fetch("/api/system-power", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          showToast(data.message || "Systembefehl fehlgeschlagen.", "error");
+          setBusy(btn, false);
+          return;
+        }
+        showToast(data.message, action === "reboot" ? "info" : "warning");
+        if (action === "reboot") setTimeout(() => waitForServerBackOnline(50), 5000);
+      } catch (err) {
+        showToast(`Netzwerkfehler: ${err.message}`, "error");
+        setBusy(btn, false);
+      }
+    }
+
+    $("btn-sys-reboot").addEventListener("click", (e) => triggerSystemPower("reboot", e.currentTarget));
+    $("btn-sys-shutdown").addEventListener("click", (e) => triggerSystemPower("shutdown", e.currentTarget));
+
+    // -------------------------------------------------------------------------
+    // Lokaler Kiosk-Touch-Modus (?local_ui=1): "Zurueck zum Kiosk" + QWERTZ-Tastatur
+    // -------------------------------------------------------------------------
     (function initLocalKioskMode() {
       const params = new URLSearchParams(window.location.search);
       if (params.get("local_ui") === "1") {
@@ -1933,7 +2455,6 @@
         });
       }
 
-      // Eingebaute QWERTZ Touch-Tastatur
       const vkbd = $("kiosx-vkbd");
       const vkbdRows = $("vkbd-rows");
       const vkbdPreview = $("vkbd-preview");
@@ -1942,7 +2463,7 @@
 
       toggleBtn.hidden = false;
       let vkbdEnabled = true;
-      let vkbdLayout = "lower"; // lower | upper | sym
+      let vkbdLayout = "lower";
       let activeInput = null;
 
       const LAYOUTS = {
@@ -1973,10 +2494,7 @@
       }
 
       function updatePreview() {
-        if (!activeInput) {
-          vkbdPreview.textContent = "Eingabefeld antippen…";
-          return;
-        }
+        if (!activeInput) { vkbdPreview.textContent = "Eingabefeld antippen…"; return; }
         const val = activeInput.value || "";
         vkbdPreview.textContent = activeInput.type === "password" ? "•".repeat(val.length) : (val || "(leer)");
       }
@@ -1986,9 +2504,7 @@
         document.body.classList.add("vkbd-open");
         toggleBtn.classList.remove("secondary");
         updatePreview();
-        if (activeInput) {
-          setTimeout(() => activeInput.scrollIntoView({ behavior: "smooth", block: "center" }), 60);
-        }
+        if (activeInput) setTimeout(() => activeInput.scrollIntoView({ behavior: "smooth", block: "center" }), 60);
       }
 
       function hideVkbd() {
@@ -1999,11 +2515,7 @@
 
       function applyInputValue(el, nextVal, caretPos) {
         el.value = nextVal;
-        try {
-          if (typeof caretPos === "number" && el.type !== "number") {
-            el.setSelectionRange(caretPos, caretPos);
-          }
-        } catch (_) {}
+        try { if (typeof caretPos === "number" && el.type !== "number") el.setSelectionRange(caretPos, caretPos); } catch (_) {}
         el.dispatchEvent(new Event("input", { bubbles: true }));
         el.dispatchEvent(new Event("change", { bubbles: true }));
         updatePreview();
@@ -2011,30 +2523,14 @@
 
       function handleKey(spec) {
         const key = typeof spec === "string" ? spec : spec.k;
-        if (key === "SHIFT") {
-          vkbdLayout = vkbdLayout === "upper" ? "lower" : "upper";
-          renderVkbd();
-          return;
-        }
-        if (key === "SYM") {
-          vkbdLayout = "sym";
-          renderVkbd();
-          return;
-        }
-        if (key === "ABC") {
-          vkbdLayout = "lower";
-          renderVkbd();
-          return;
-        }
-        if (key === "DONE") {
-          hideVkbd();
-          return;
-        }
+        if (key === "SHIFT") { vkbdLayout = vkbdLayout === "upper" ? "lower" : "upper"; renderVkbd(); return; }
+        if (key === "SYM")   { vkbdLayout = "sym"; renderVkbd(); return; }
+        if (key === "ABC")   { vkbdLayout = "lower"; renderVkbd(); return; }
+        if (key === "DONE")  { hideVkbd(); return; }
         if (!activeInput) return;
 
         const val = activeInput.value || "";
-        let start = val.length;
-        let end = val.length;
+        let start = val.length, end = val.length;
         try {
           if (activeInput.type !== "number" && typeof activeInput.selectionStart === "number") {
             start = activeInput.selectionStart;
@@ -2043,11 +2539,8 @@
         } catch (_) {}
 
         if (key === "BACK") {
-          if (start !== end) {
-            applyInputValue(activeInput, val.slice(0, start) + val.slice(end), start);
-          } else if (start > 0) {
-            applyInputValue(activeInput, val.slice(0, start - 1) + val.slice(end), start - 1);
-          }
+          if (start !== end) applyInputValue(activeInput, val.slice(0, start) + val.slice(end), start);
+          else if (start > 0) applyInputValue(activeInput, val.slice(0, start - 1) + val.slice(end), start - 1);
           return;
         }
 
@@ -2065,10 +2558,7 @@
             btn.type = "button";
             btn.className = "vkbd-key" + (typeof item === "object" && item.c ? ` ${item.c}` : "");
             btn.textContent = typeof item === "string" ? item : item.l;
-            btn.addEventListener("pointerdown", (e) => {
-              e.preventDefault(); // Fokus im aktiven Eingabefeld behalten
-              handleKey(item);
-            });
+            btn.addEventListener("pointerdown", (e) => { e.preventDefault(); handleKey(item); });
             rowEl.appendChild(btn);
           });
           vkbdRows.appendChild(rowEl);
@@ -2085,61 +2575,14 @@
       });
 
       toggleBtn.addEventListener("click", () => {
-        if (vkbd.hidden) {
-          vkbdEnabled = true;
-          renderVkbd();
-          showVkbd();
-        } else {
-          vkbdEnabled = false;
-          hideVkbd();
-        }
+        if (vkbd.hidden) { vkbdEnabled = true; renderVkbd(); showVkbd(); }
+        else { vkbdEnabled = false; hideVkbd(); }
       });
 
-      $("vkbd-hide").addEventListener("pointerdown", (e) => {
-        e.preventDefault();
-        hideVkbd();
-      });
-
-      $("vkbd-clear").addEventListener("pointerdown", (e) => {
-        e.preventDefault();
-        if (activeInput) applyInputValue(activeInput, "", 0);
-      });
-
+      $("vkbd-hide").addEventListener("pointerdown", (e) => { e.preventDefault(); hideVkbd(); });
+      $("vkbd-clear").addEventListener("pointerdown", (e) => { e.preventDefault(); if (activeInput) applyInputValue(activeInput, "", 0); });
       renderVkbd();
     })();
-
-    // System Reboot & Shutdown
-    async function triggerSystemPower(action, btn) {
-      const confirmMsg = action === "reboot"
-        ? "Kiosk-Rechner jetzt wirklich neu starten?"
-        : "Kiosk-Rechner jetzt wirklich herunterfahren (ausschalten)?";
-      if (!window.confirm(confirmMsg)) return;
-
-      setBusy(btn, true, action === "reboot" ? "Starte neu..." : "Fahre herunter...");
-      try {
-        const res = await fetch("/api/system-power", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action }),
-        });
-        const data = await res.json();
-        if (!res.ok || !data.ok) {
-          showToast(data.message || "Systembefehl fehlgeschlagen.", "error");
-          setBusy(btn, false);
-          return;
-        }
-        showToast(data.message, action === "reboot" ? "info" : "warning");
-        if (action === "reboot") {
-          setTimeout(() => waitForServerBackOnline(50), 5000);
-        }
-      } catch (err) {
-        showToast(`Netzwerkfehler: ${err.message}`, "error");
-        setBusy(btn, false);
-      }
-    }
-
-    $("btn-sys-reboot").addEventListener("click", (e) => triggerSystemPower("reboot", e.currentTarget));
-    $("btn-sys-shutdown").addEventListener("click", (e) => triggerSystemPower("shutdown", e.currentTarget));
 
     initSelectorsFromState();
   </script>
