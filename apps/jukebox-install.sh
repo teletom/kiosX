@@ -104,6 +104,7 @@ chmod 0775 "${MUSIC_DIR}"
 
 mkdir -p "${INSTALL_DIR}"
 chown "${KIOSK_USER}:${KIOSK_USER}" "${INSTALL_DIR}"
+chmod 0755 "${INSTALL_DIR}"
 
 # 3. Repository klonen oder aktualisieren (nutzt ~/.git-credentials falls vorhanden)
 CRED_FILE="${KIOSK_HOME}/.git-credentials"
@@ -117,9 +118,13 @@ if [[ -d "${INSTALL_DIR}/.git" ]]; then
     runuser -u "${KIOSK_USER}" -- env GIT_TERMINAL_PROMPT=0 \
         git -C "${INSTALL_DIR}" "${GIT_AUTH_ARGS[@]}" pull --ff-only
 else
-    # Leeres Verzeichnis entfernen, damit git clone sauber laeuft
-    if [[ -z "$(ls -A "${INSTALL_DIR}" 2>/dev/null)" ]]; then
-        rmdir "${INSTALL_DIR}"
+    # Falls ein frueherer abgebrochener Versuch Restdateien (ohne .git) hinterlassen hat,
+    # Inhalt innerhalb von INSTALL_DIR bereinigen, aber INSTALL_DIR selbst behalten
+    # (Elternverzeichnis /opt gehoert root und ist fuer KIOSK_USER nicht beschreibbar).
+    if [[ -n "$(ls -A "${INSTALL_DIR}" 2>/dev/null)" ]]; then
+        warn "Bereinige unvollstaendigen Ordnerinhalt in ${INSTALL_DIR} vor erneutem Klonen..."
+        find "${INSTALL_DIR}" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
+        chown "${KIOSK_USER}:${KIOSK_USER}" "${INSTALL_DIR}"
     fi
     log "Klone ${REPO_URL} nach ${INSTALL_DIR}..."
     runuser -u "${KIOSK_USER}" -- env GIT_TERMINAL_PROMPT=0 \
