@@ -55,6 +55,8 @@ APPLY_SCRIPT = Path(os.environ.get("KIOSX_APPLY_SCRIPT", "/opt/kiosX/kiosk-apply
 OVERLAY_SCRIPT = REPO_DIR / "kiosk-overlay.py"
 JUKEBOX_INSTALL_SCRIPT = REPO_DIR / "apps" / "jukebox-install.sh"
 JUKEBOX_INSTALL_LOG = Path("/tmp/kiosx-jukebox-install.log")
+SET_HOSTNAME_SCRIPT = REPO_DIR / "scripts" / "set-hostname.sh"
+PENDING_HOSTNAME_PATH = CONFIG_PATH.parent / ".pending-hostname"
 SECRET_KEY_PATH = CONFIG_PATH.parent / ".flask_secret"
 LISTEN_HOST = os.environ.get("KIOSX_HOST", "0.0.0.0")
 LISTEN_PORT = int(os.environ.get("KIOSX_PORT", "8080"))
@@ -3209,6 +3211,109 @@ def api_local_ui():
         return jsonify({"ok": ok, "active": ok, "message": msg}), (200 if ok else 500)
 
     return jsonify({"ok": False, "message": f"Unbekannte Aktion: {action}"}), 400
+
+
+def validate_hostname(raw: str) -> tuple[str | None, str | None]:
+    """Validiert einen Linux-/mDNS-Hostnamen (RFC 1123, Kleinbuchstaben)."""
+    name = str(raw or "").strip().lower()
+    if not name:
+        return None, "Bitte einen Rechnernamen eingeben."
+    if len(name) > 63:
+        return None, "Rechnername darf maximal 63 Zeichen lang sein."
+    if not re.match(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", name):
+        return (
+            None,
+            "Ungueltiger Rechnername. Erlaubt sind Kleinbuchstaben (a-z), Ziffern (0-9) und Bindestrich (nicht am Anfang/Ende).",
+        )
+    if name in ("localhost", "localhost.localdomain", "ip6-localhost", "ip6-loopback"):
+        return None, f"Der reservierte Name '{name}' ist nicht erlaubt."
+    return name, None
+
+
+@app.route("/api/system-hostname", methods=["POST"])
+def api_system_hostname():
+    """Aendert den System-Hostnamen (hostnamectl, /etc/hosts, avahi-daemon) ohne sudoers-Wildcards."""
+    payload = request.get_json(silent=True) or {}
+    new_host, err_msg = validate_hostname(payload.get("hostname", ""))
+    if err_msg or not new_host:
+        return jsonify({"ok": False, "message": err_msg or "Ungueltiger Rechnername."}), 400
+
+    old_host = socket.gethostname().strip()
+    if new_host == old_host:
+        cfg = load_config(ensure_id=False)
+        return jsonify(
+            {
+                "ok": True,
+                "changed": False,
+                "hostname": new_host,
+                "mdns_url": f"http://{new_host}.local:{LISTEN_PORT}",
+                "info": build_device_info(cfg),
+                "message": f"Rechnername ist bereits '{new_host}'.",
+            }
+        )
+
+    if not SET_HOSTNAME_SCRIPT.is_file():
+        return jsonify({"ok": False, "message": f"Hilfsskript nicht gefunden: {SET_HOSTNAME_SCRIPT}"}), 500
+
+    if os.geteuid() != 0:
+        chk = subprocess.run(
+            ["sudo", "-n", "-l", "/usr/bin/bash", str(SET_HOSTNAME_SCRIPT)],
+            capture_output=True,
+            text=True,
+            timeout=4,
+            check=False,
+        )
+        if chk.returncode != 0:
+            return (
+                jsonify(
+                    {
+                        "ok": False,
+                        "message": "Fehlende sudoers-Berechtigung fuer set-hostname.sh – bitte einmal 'sudo bash /opt/kiosX/install.sh --skip-netplan' ausfuehren.",
+                    }
+                ),
+                403,
+            )
+        cmd = ["sudo", "-n", "/usr/bin/bash", str(SET_HOSTNAME_SCRIPT)]
+    else:
+        cmd = ["/usr/bin/bash", str(SET_HOSTNAME_SCRIPT)]
+
+    try:
+        PENDING_HOSTNAME_PATH.parent.mkdir(parents=True, exist_ok=True)
+        PENDING_HOSTNAME_PATH.write_text(new_host + "\n", encoding="utf-8")
+        try:
+            os.chmod(PENDING_HOSTNAME_PATH, 0o660)
+        except OSError:
+            pass
+    except OSError as exc:
+        return jsonify({"ok": False, "message": f"Konnte Ziel-Hostnamen nicht uebergeben: {exc}"}), 500
+
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=15, check=False)
+    except subprocess.TimeoutExpired:
+        PENDING_HOSTNAME_PATH.unlink(missing_ok=True)
+        return jsonify({"ok": False, "message": "Zeitueberschreitung beim Aendern des Rechnernamens."}), 504
+    except OSError as exc:
+        PENDING_HOSTNAME_PATH.unlink(missing_ok=True)
+        return jsonify({"ok": False, "message": f"Fehler beim Aendern des Rechnernamens: {exc}"}), 500
+
+    if res.returncode != 0:
+        err_out = (res.stderr or res.stdout).strip() or f"Exit-Code {res.returncode}"
+        return jsonify({"ok": False, "message": f"Rechnername konnte nicht geaendert werden: {err_out}"}), 500
+
+    cfg = load_config(ensure_id=False)
+    mdns_manager.sync_now(cfg.get("device_id"))
+    info = build_device_info(cfg)
+    return jsonify(
+        {
+            "ok": True,
+            "changed": True,
+            "old_hostname": old_host,
+            "hostname": info["hostname"],
+            "mdns_url": f"http://{info['hostname']}.local:{LISTEN_PORT}",
+            "info": info,
+            "message": f"Rechnername geaendert: '{old_host}' → '{info['hostname']}' (neu erreichbar unter http://{info['hostname']}.local:{LISTEN_PORT}).",
+        }
+    )
 
 
 @app.route("/api/system-power", methods=["POST"])

@@ -264,23 +264,28 @@ chmod 0755 "${REPO_DIR}/install.sh" "${REPO_DIR}/kiosk-apply.sh" "${REPO_DIR}/ki
 if [[ -f "${REPO_DIR}/apps/jukebox-install.sh" ]]; then
     chmod 0755 "${REPO_DIR}/apps/jukebox-install.sh"
 fi
+for helper in "${REPO_DIR}/scripts/set-hostname.sh" "${REPO_DIR}/scripts/prepare-clone.sh"; do
+    if [[ -f "${helper}" ]]; then
+        chmod 0755 "${helper}"
+    fi
+done
 if [[ -f "${REPO_DIR}/app.py" ]]; then
     chmod 0644 "${REPO_DIR}/app.py"
 fi
 ln -sfn "${REPO_DIR}/kiosx" /usr/local/bin/kiosx
 ok "CLI-Befehl 'kiosx' unter /usr/local/bin/kiosx verknuepft."
 
-# Minimal-Rechte fuer Web-UI-Updates, App-Installer & System-Steuerung (nur genau definierte Befehle, kein generelles sudo)
+# Minimal-Rechte fuer Web-UI-Updates, App-Installer, Hostname & System-Steuerung (nur genau definierte Befehle, kein generelles sudo)
 if [[ -d /etc/sudoers.d ]]; then
     SUDOERS_TMP="$(mktemp)"
     cat > "${SUDOERS_TMP}" <<EOF
-# kiosX Web-UI Update-, App- & Power-Berechtigungen (automatisch erstellt von install.sh)
-${KIOSK_USER} ALL=(root) NOPASSWD: /usr/bin/systemctl restart ${SERVICE_NAME}, /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/bash ${REPO_DIR}/install.sh --skip-netplan, /usr/bin/bash ${REPO_DIR}/apps/jukebox-install.sh
+# kiosX Web-UI Update-, App-, Hostname- & Power-Berechtigungen (automatisch erstellt von install.sh)
+${KIOSK_USER} ALL=(root) NOPASSWD: /usr/bin/systemctl restart ${SERVICE_NAME}, /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/bash ${REPO_DIR}/install.sh --skip-netplan, /usr/bin/bash ${REPO_DIR}/apps/jukebox-install.sh, /usr/bin/bash ${REPO_DIR}/scripts/set-hostname.sh
 EOF
     chmod 0440 "${SUDOERS_TMP}"
     if ! command -v visudo &>/dev/null || visudo -cf "${SUDOERS_TMP}" >/dev/null 2>&1; then
         install -m 0440 -o root -g root "${SUDOERS_TMP}" /etc/sudoers.d/kiosx-updater
-        ok "Update-, App- & Power-Berechtigungen unter /etc/sudoers.d/kiosx-updater eingerichtet."
+        ok "Update-, App-, Hostname- & Power-Berechtigungen unter /etc/sudoers.d/kiosx-updater eingerichtet."
     else
         warn "visudo-Pruefung fehlgeschlagen – /etc/sudoers.d/kiosx-updater wurde nicht geschrieben."
     fi

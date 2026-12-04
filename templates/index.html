@@ -692,7 +692,7 @@
         <span class="badge" id="header-version" title="Installierte kiosX-Version (Commit {{ hardware.system.commit }})">
           v{{ hardware.system.version }}
         </span>
-        <small>{{ hardware.system.hostname }} &middot; {{ hardware.system.ip }}:{{ hardware.system.port }}</small>
+        <small id="header-host-ip">{{ hardware.system.hostname }} &middot; {{ hardware.system.ip }}:{{ hardware.system.port }}</small>
       </div>
       <div class="status-bar">
         <span class="badge" id="badge-x11" title="X11 Display-Status">
@@ -1210,12 +1210,13 @@
 
         <details class="section-card" data-section="identity" data-acc-group="system">
           <summary>
-            <span class="summary-title">Kennung, Start-Anzeige &amp; Sicherheit</span>
-            <span class="summary-meta" id="meta-identity">ID {{ config.device_id }} &middot; Splash {{ config.splash_seconds }}s</span>
+            <span class="summary-title">Rechnername, Kennung, Start-Anzeige &amp; Sicherheit</span>
+            <span class="summary-meta" id="meta-identity">{{ hardware.system.hostname }} &middot; ID {{ config.device_id }} &middot; Splash {{ config.splash_seconds }}s</span>
           </summary>
           <div class="section-body">
             <div class="net-strip" id="net-strip">
               <span><strong>mDNS:</strong> <code id="info-mdns">{{ hardware.system.mdns_url }}</code></span>
+              <span><strong>Hostname:</strong> <code id="info-host-mdns">http://{{ hardware.system.hostname }}.local:{{ hardware.system.port }}</code></span>
               {% if hardware.system.lan_url %}
               <span><strong>LAN:</strong> <code>{{ hardware.system.lan_url }}</code></span>
               {% endif %}
@@ -1223,6 +1224,27 @@
               <span><strong>Tailscale:</strong> <code>{{ hardware.system.tailscale_url }}</code></span>
               {% endif %}
             </div>
+
+            <label for="system-hostname">
+              Rechnername (Hostname &ndash; f&uuml;r Netzwerk, mDNS &amp; geklonte Ger&auml;te)
+              <div class="inline-input-group">
+                <input
+                  type="text"
+                  id="system-hostname"
+                  value="{{ hardware.system.hostname }}"
+                  maxlength="63"
+                  placeholder="z. B. infobox3"
+                  autocapitalize="none"
+                  autocomplete="off"
+                >
+                <button type="button" id="btn-change-hostname" class="outline" title="System-Hostnamen sofort aendern (inkl. /etc/hosts &amp; mDNS)">
+                  Rechnername &auml;ndern
+                </button>
+              </div>
+            </label>
+            <small class="helper-text" id="hostname-preview-hint">
+              Erlaubt: Kleinbuchstaben (<code>a-z</code>), Ziffern (<code>0-9</code>) und Bindestrich (<code>-</code>). Aktiviert sofort <code id="hostname-preview-url">http://{{ hardware.system.hostname }}.local:{{ hardware.system.port }}</code>.
+            </small>
 
             <div class="grid">
               <label for="device-id">
@@ -1502,7 +1524,8 @@
       $("meta-touch").textContent = `${tDev} · ${tRot}`;
 
       $("meta-audio").textContent = `${$("audio-volume").value} %`;
-      $("meta-identity").textContent = `ID ${$("device-id").value.trim().toUpperCase() || "–"} · Splash ${$("splash-seconds").value || 0}s`;
+      const hostName = (currentHardware && currentHardware.system && currentHardware.system.hostname) || "";
+      $("meta-identity").textContent = `${hostName ? hostName + " · " : ""}ID ${$("device-id").value.trim().toUpperCase() || "–"} · Splash ${$("splash-seconds").value || 0}s`;
     }
 
     // -------------------------------------------------------------------------
@@ -2433,6 +2456,62 @@
 
     $("btn-sys-reboot").addEventListener("click", (e) => triggerSystemPower("reboot", e.currentTarget));
     $("btn-sys-shutdown").addEventListener("click", (e) => triggerSystemPower("shutdown", e.currentTarget));
+
+    // Rechnername (Hostname) live aendern
+    const hostnameInput = $("system-hostname");
+    const hostnamePreviewUrl = $("hostname-preview-url");
+    if (hostnameInput && hostnamePreviewUrl) {
+      hostnameInput.addEventListener("input", () => {
+        const clean = hostnameInput.value.trim().toLowerCase().replace(/[^a-z0-9-]/g, "");
+        const port = (currentHardware && currentHardware.system && currentHardware.system.port) || 8080;
+        const previewHost = clean || (currentHardware && currentHardware.system && currentHardware.system.hostname) || "kiosk";
+        hostnamePreviewUrl.textContent = `http://${previewHost}.local:${port}`;
+      });
+    }
+
+    $("btn-change-hostname").addEventListener("click", async () => {
+      const btn = $("btn-change-hostname");
+      const rawName = (hostnameInput.value || "").trim().toLowerCase();
+      if (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(rawName)) {
+        showToast("Ungueltiger Rechnername (nur a-z, 0-9 und Bindestrich, nicht am Anfang/Ende).", "error");
+        return;
+      }
+      const curHost = (currentHardware && currentHardware.system && currentHardware.system.hostname) || "";
+      if (rawName !== curHost && !window.confirm(`Rechnername wirklich von "${curHost}" auf "${rawName}" aendern?`)) {
+        return;
+      }
+
+      setBusy(btn, true, "Aendere...");
+      try {
+        const res = await fetch("/api/system-hostname", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ hostname: rawName }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          showToast(data.message || "Rechnername konnte nicht geaendert werden.", "error");
+          return;
+        }
+        const applied = data.hostname || rawName;
+        hostnameInput.value = applied;
+        if (currentHardware && currentHardware.system) {
+          currentHardware.system.hostname = applied;
+        }
+        const port = (currentHardware && currentHardware.system && currentHardware.system.port) || 8080;
+        const ip = (currentHardware && currentHardware.system && currentHardware.system.ip) || "";
+        const headerHostEl = $("header-host-ip");
+        if (headerHostEl) headerHostEl.textContent = `${applied} · ${ip}:${port}`;
+        const infoHostMdns = $("info-host-mdns");
+        if (infoHostMdns) infoHostMdns.textContent = `http://${applied}.local:${port}`;
+        if (typeof refreshSectionSummaries === "function") refreshSectionSummaries();
+        showToast(data.message || `Rechnername auf "${applied}" geaendert.`, "success");
+      } catch (err) {
+        showToast(`Netzwerkfehler beim Aendern des Rechnernamens: ${err.message}`, "error");
+      } finally {
+        setBusy(btn, false);
+      }
+    });
 
     // -------------------------------------------------------------------------
     // Lokaler Kiosk-Touch-Modus (?local_ui=1): "Zurueck zum Kiosk" + QWERTZ-Tastatur

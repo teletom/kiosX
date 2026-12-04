@@ -638,6 +638,35 @@ cmd_identify() {
     exit 1
 }
 
+cmd_hostname() {
+    local new_host="${1:-}"
+    if [[ -z "${new_host}" ]]; then
+        hostname
+        return 0
+    fi
+    if [[ ! -f "${REPO_DIR}/scripts/set-hostname.sh" ]]; then
+        err "Skript nicht gefunden: ${REPO_DIR}/scripts/set-hostname.sh"
+        exit 1
+    fi
+    if [[ "${EUID}" -eq 0 ]]; then
+        bash "${REPO_DIR}/scripts/set-hostname.sh" "${new_host}"
+    else
+        sudo bash "${REPO_DIR}/scripts/set-hostname.sh" "${new_host}"
+    fi
+}
+
+cmd_prepare_clone() {
+    if [[ ! -f "${REPO_DIR}/scripts/prepare-clone.sh" ]]; then
+        err "Skript nicht gefunden: ${REPO_DIR}/scripts/prepare-clone.sh"
+        exit 1
+    fi
+    if [[ "${EUID}" -eq 0 ]] || [[ " $* " == *" --dry-run "* ]] || [[ " $* " == *" -h "* ]] || [[ " $* " == *" --help "* ]]; then
+        bash "${REPO_DIR}/scripts/prepare-clone.sh" "$@"
+    else
+        sudo bash "${REPO_DIR}/scripts/prepare-clone.sh" "$@"
+    fi
+}
+
 cmd_version() {
     local version commit branch
     version="$(cat "${REPO_DIR}/VERSION" 2>/dev/null | tr -d '[:space:]' || echo "dev")"
@@ -663,6 +692,8 @@ ${C_BOLD}Befehle:${C_RESET}
                           Schaltet Monitor(e) sofort ein, in Standby oder auf Zeitplan-Automatik
   mode [website|jukebox]  Zeigt aktuellen Kiosk-Modus oder wechselt Modus inkl. App-Steuerung
   url [neue-url]          Zeigt aktuelle Kiosk-URL oder setzt eine neue inkl. Neustart
+  hostname [neuer-name]   Zeigt oder aendert den System-Hostnamen (inkl. /etc/hosts & mDNS)
+  prepare-clone [opt]     Bereitet Geraet fuer Image-Klonen vor (--dry-run|--reset-hardware|--poweroff)
   id                      Zeigt 4-stellige Kiosk-ID und Verbindungs-URLs
   identify [sekunden]     Blendet Kiosk-ID & Infos am Display ein (Standard: 10s, ohne Neustart)
   version                 Zeigt installierte kiosX-Version und Git-Commit
@@ -689,6 +720,8 @@ case "${COMMAND}" in
     display)             cmd_display "${1:-}" "${2:-both}" ;;
     mode)                cmd_mode "${1:-}" ;;
     url)                 cmd_url "${1:-}" ;;
+    hostname)            cmd_hostname "${1:-}" ;;
+    prepare-clone)       cmd_prepare_clone "$@" ;;
     id)                  cmd_id ;;
     identify)            cmd_identify "${1:-10}" ;;
     version|-v|--version) cmd_version ;;
