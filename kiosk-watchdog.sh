@@ -121,6 +121,11 @@ while true; do
     fi
     mkdir -p "${PROFILE_DIR}/Default"
 
+    # Verwaiste Chromium-Profile-Locks entfernen (z. B. nach Hostname-Aenderung, Klonen oder Stromausfall)
+    if ! pgrep -u "$(id -u)" -f "user-data-dir=${PROFILE_DIR}" >/dev/null 2>&1; then
+        rm -f "${PROFILE_DIR}/SingletonLock" "${PROFILE_DIR}/SingletonCookie" "${PROFILE_DIR}/SingletonSocket" 2>/dev/null || true
+    fi
+
     # Absturz-Dialoge ("Seiten wiederherstellen") verhindern
     PREFS_FILE="${PROFILE_DIR}/Default/Preferences"
     if [ -f "${PREFS_FILE}" ]; then

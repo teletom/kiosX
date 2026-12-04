@@ -104,21 +104,27 @@ PYHOSTS
     mv "${tmp_hosts}" "${HOSTS_FILE}"
 fi
 
-# 3. X11-Xauthority fuer laufende Session um neuen Hostnamen ergaenzen (verhindert 'No protocol specified')
+# 3. X11-Xauthority fuer laufende Session um neuen Hostnamen ergaenzen & Chromium-Singleton-Locks bereinigen
 KIOSK_USER=""
 if [[ -r "${SERVICE_FILE}" ]]; then
     KIOSK_USER="$(awk -F= '/^User=/ {print $2; exit}' "${SERVICE_FILE}")"
 fi
-if [[ -n "${KIOSK_USER}" ]] && id "${KIOSK_USER}" &>/dev/null && command -v xauth >/dev/null 2>&1; then
+if [[ -n "${KIOSK_USER}" ]] && id "${KIOSK_USER}" &>/dev/null; then
     KIOSK_HOME="$(getent passwd "${KIOSK_USER}" | cut -d: -f6)"
     XAUTH_FILE="${KIOSK_HOME}/.Xauthority"
-    if [[ -f "${XAUTH_FILE}" ]]; then
+    if [[ -f "${XAUTH_FILE}" ]] && command -v xauth >/dev/null 2>&1; then
         COOKIE="$(runuser -u "${KIOSK_USER}" -- xauth -f "${XAUTH_FILE}" list :0 2>/dev/null | awk 'NR==1 {print $2, $3}' || true)"
         if [[ -n "${COOKIE}" ]]; then
             # shellcheck disable=SC2086
             runuser -u "${KIOSK_USER}" -- xauth -f "${XAUTH_FILE}" add "${NEW_HOST}/unix:0" ${COOKIE} >/dev/null 2>&1 || true
         fi
     fi
+    # Verwaiste Chromium SingletonLock-Symlinks (enthalten alten Hostnamen!) entfernen
+    for pdir in "${KIOSK_HOME}"/snap/chromium/common/kiosx-* "${KIOSK_HOME}/.config/kiosx-chromium"; do
+        if [[ -d "${pdir}" ]]; then
+            rm -f "${pdir}/SingletonLock" "${pdir}/SingletonCookie" "${pdir}/SingletonSocket" 2>/dev/null || true
+        fi
+    done
 fi
 
 # 4. Avahi (mDNS) neu starten, damit <NEW_HOST>.local sofort aktiv ist

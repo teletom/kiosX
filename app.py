@@ -1434,6 +1434,15 @@ def stop_touch_test() -> bool:
     return stopped
 
 
+def _clear_chromium_singleton_locks(profile_dir: Path) -> None:
+    """Entfernt verwaiste Chromium Singleton*-Locks (z. B. nach Hostname-Wechsel oder Klonen)."""
+    for fname in ("SingletonLock", "SingletonCookie", "SingletonSocket"):
+        try:
+            (profile_dir / fname).unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def start_touch_test() -> tuple[bool, str]:
     """Oeffnet die Touch-Test-Vollbildansicht auf dem Kiosk-Bildschirm."""
     chrome_bin = resolve_chromium_binary()
@@ -1447,6 +1456,7 @@ def start_touch_test() -> tuple[bool, str]:
 
     stop_touch_test()
     profile_dir = get_touch_test_profile_dir(chrome_bin)
+    _clear_chromium_singleton_locks(profile_dir)
     test_url = f"http://127.0.0.1:{LISTEN_PORT}/touch-test-view"
 
     cmd = [
@@ -2146,6 +2156,7 @@ def start_local_ui() -> tuple[bool, str]:
     stop_identify_overlay()
     stop_local_ui()
     profile_dir = _get_isolated_profile_dir(chrome_bin, "kiosx-local-ui")
+    _clear_chromium_singleton_locks(profile_dir)
     ui_url = f"http://127.0.0.1:{LISTEN_PORT}/?local_ui=1"
 
     cmd = [
@@ -2282,6 +2293,7 @@ def start_identify_overlay(seconds: int = 10) -> tuple[bool, str, str]:
         if not chrome_bin:
             return False, "Weder python3-tk noch Chromium verfuegbar.", "none"
         profile_dir = _get_overlay_profile_dir(chrome_bin)
+        _clear_chromium_singleton_locks(profile_dir)
         overlay_url = f"http://127.0.0.1:{LISTEN_PORT}/splash?mode=overlay&seconds={seconds}"
         cmd = [
             chrome_bin,
