@@ -745,10 +745,10 @@
           <span class="dot {{ 'ok' if hardware.displays.available else 'warn' }}"></span>
           X11: {{ hardware.displays.displays|length }} Monitor(e)
         </span>
-        <span class="badge" id="badge-schedule" title="Monitor-Zeitplan">
+        <span class="badge" id="badge-schedule" title="Monitor-Zeitplan / Betriebsmodus">
           {% set ss = hardware.system.schedule_status %}
           <span class="dot {{ 'warn' if ss.all_off else 'ok' }}"></span>
-          {{ 'Standby' if ss.all_off else 'Aktiv' }}
+          {{ 'Standby' if ss.all_off else ('Immer ein' if ss.power_mode == 'always_on' else 'Aktiv') }}
         </span>
         <span class="badge" id="badge-audio" title="PipeWire Audio-Status">
           <span class="dot {{ 'ok' if hardware.audio.available else 'warn' }}"></span>
@@ -1182,6 +1182,7 @@
 
           {% set ss = hardware.system.schedule_status %}
           <div class="net-strip" id="schedule-status-strip">
+            <span><strong>Modus:</strong> <code id="sched-mode-label">{{ 'Immer ein' if ss.power_mode == 'always_on' else ('Manueller Standby' if ss.power_mode == 'standby' else 'Zeitplan-Automatik') }}</code></span>
             <span><strong>Kiosk-Zeit:</strong> <code id="sched-clock">{{ ss.local_day }} {{ ss.local_time }}</code> (<span id="sched-tz-label">{{ ss.timezone }}</span>)</span>
             <span><strong>Prim&auml;r:</strong> <code id="sched-state-p">{{ 'Aktiv' if ss.primary_on else 'Standby' }}</code></span>
             <span id="sched-state-s-wrap" {% if not ss.has_secondary %}hidden{% endif %}>
@@ -1195,9 +1196,21 @@
             </span>
           </div>
 
+          <div class="row-actions" style="margin-top: 0; margin-bottom: 1rem;">
+            <strong style="font-size: 0.9rem; margin-right: 0.25rem;">Betriebsmodus:</strong>
+            <select id="power-test-target" style="width: auto; margin: 0; font-size: 0.88rem; padding: 0.45rem 2rem 0.45rem 0.7rem;" {% if config.schedule.scope != 'separate' %}hidden{% endif %}>
+              <option value="both">Beide Displays</option>
+              <option value="primary">Nur Prim&auml;rdisplay</option>
+              <option value="secondary">Nur Zweitdisplay</option>
+            </select>
+            <button type="button" id="btn-power-on" class="{{ '' if ss.power_mode == 'always_on' else 'secondary outline' }}">Immer ein</button>
+            <button type="button" id="btn-power-auto" class="{{ '' if ss.power_mode == 'schedule' else 'secondary outline' }}">Zeitplan-Automatik</button>
+            <button type="button" id="btn-power-off" class="{{ 'active-test' if ss.power_mode == 'standby' else 'secondary outline' }}">Jetzt Standby testen</button>
+          </div>
+
           <label style="margin-bottom: 1rem;">
             <input type="checkbox" id="schedule-enabled" role="switch" {{ 'checked' if config.schedule.enabled }}>
-            <strong>Zeitsteuerung aktivieren</strong> (au&szlig;erhalb der aktiven Zeiten: Monitor-Standby, Touch aus, Audio stumm)
+            <strong>Zeitsteuerung aktivieren</strong> (aus = dauerhaft <strong>Immer ein</strong>; ein = Monitor-Standby, Touch aus &amp; Audio stumm au&szlig;erhalb der Zeiten)
           </label>
 
           <div class="grid">
@@ -1264,19 +1277,8 @@
             <div class="day-grid" id="days-secondary"></div>
           </div>
 
-          <hr>
-          <div class="row-actions">
-            <select id="power-test-target" style="width: auto; margin: 0; font-size: 0.88rem; padding: 0.45rem 2rem 0.45rem 0.7rem;" {% if config.schedule.scope != 'separate' %}hidden{% endif %}>
-              <option value="both">Beide Displays</option>
-              <option value="primary">Nur Prim&auml;rdisplay</option>
-              <option value="secondary">Nur Zweitdisplay</option>
-            </select>
-            <button type="button" id="btn-power-off" class="secondary outline">Jetzt Standby testen</button>
-            <button type="button" id="btn-power-on" class="secondary outline">Jetzt einschalten</button>
-            <button type="button" id="btn-power-auto" class="outline">Zeitplan-Automatik</button>
-          </div>
-          <small class="helper-text" style="margin-top: 0.45rem; margin-bottom: 0;">
-            Beim Wiedereinschalten werden Aufl&ouml;sung, Ausrichtung, Hintergrundbild, Touch-Kalibrierung und Audio automatisch komplett wiederhergestellt.
+          <small class="helper-text" style="margin-top: 0.65rem; margin-bottom: 0;">
+            <strong>Immer ein</strong> und <strong>Zeitplan-Automatik</strong> werden sofort dauerhaft gespeichert (bleiben auch nach Neustart &amp; Updates erhalten). Beim Wiedereinschalten werden Aufl&ouml;sung, Ausrichtung, Hintergrundbild, Touch-Kalibrierung und Audio automatisch komplett wiederhergestellt.
           </small>
         </article>
       </section>
@@ -2027,6 +2029,13 @@
 
     function updateScheduleStatusUI(ss) {
       if (!ss) return;
+      const pMode = ss.power_mode || (!ss.enabled ? "always_on" : (ss.override_active && ss.all_off ? "standby" : "schedule"));
+      const modeLabels = {
+        always_on: "Immer ein",
+        schedule: "Zeitplan-Automatik",
+        standby: "Manueller Standby",
+      };
+      if ($("sched-mode-label")) $("sched-mode-label").textContent = modeLabels[pMode] || "Zeitplan-Automatik";
       $("sched-clock").textContent = `${ss.local_day} ${ss.local_time}`;
       $("sched-tz-label").textContent = ss.timezone || "Europe/Vienna";
       $("sched-state-p").textContent = ss.primary_on ? "Aktiv" : "Standby";
@@ -2044,10 +2053,16 @@
       }
 
       $("sched-override-wrap").hidden = !ss.override_active;
-      $("badge-schedule").innerHTML = `<span class="dot ${ss.all_off ? "warn" : "ok"}"></span>${ss.all_off ? "Standby" : "Aktiv"}`;
+      const badgeText = ss.all_off ? "Standby" : (pMode === "always_on" ? "Immer ein" : "Aktiv");
+      $("badge-schedule").innerHTML = `<span class="dot ${ss.all_off ? "warn" : "ok"}"></span>${badgeText}`;
 
-      if (!ss.enabled && !ss.override_active) {
-        $("meta-schedule").textContent = "Deaktiviert (immer ein)";
+      // Aktiven Modus-Button eindeutig hervorheben
+      $("btn-power-on").className = pMode === "always_on" ? "" : "secondary outline";
+      $("btn-power-auto").className = pMode === "schedule" ? "" : "secondary outline";
+      $("btn-power-off").className = pMode === "standby" ? "active-test" : "secondary outline";
+
+      if (pMode === "always_on") {
+        $("meta-schedule").textContent = "Immer ein (kein Standby)";
       } else {
         const stateTxt = ss.all_off ? "Standby" : "Aktiv";
         const suffix = ss.next_change_primary ? ` · ${ss.next_change_primary}` : "";
@@ -2107,6 +2122,10 @@
         });
         const data = await res.json();
         if (res.ok && data.ok) {
+          if (typeof data.schedule_enabled === "boolean") {
+            $("schedule-enabled").checked = data.schedule_enabled;
+            if (currentConfig.schedule) currentConfig.schedule.enabled = data.schedule_enabled;
+          }
           if (data.schedule_status) updateScheduleStatusUI(data.schedule_status);
           showToast(data.message, "success");
         } else {
@@ -2120,8 +2139,8 @@
     }
 
     $("btn-power-off").addEventListener("click", (e) => triggerDisplayPower("off", e.currentTarget));
-    $("btn-power-on").addEventListener("click", (e) => triggerDisplayPower("on", e.currentTarget));
-    $("btn-power-auto").addEventListener("click", (e) => triggerDisplayPower("auto", e.currentTarget));
+    $("btn-power-on").addEventListener("click", (e) => triggerDisplayPower("always_on", e.currentTarget));
+    $("btn-power-auto").addEventListener("click", (e) => triggerDisplayPower("schedule", e.currentTarget));
 
     // -------------------------------------------------------------------------
     // Hardware-Auswahllisten (Displays, Touch, Audio)

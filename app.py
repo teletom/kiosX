@@ -586,9 +586,16 @@ class DisplayScheduleManager:
             s_on = False
 
         all_off = (not p_on) and (not has_sec or not s_on)
+        if (ov_p == "off") or (has_sec and ov_s == "off"):
+            power_mode = "standby"
+        elif (not enabled) or (ov_p == "on"):
+            power_mode = "always_on"
+        else:
+            power_mode = "schedule"
 
         return {
             "enabled": enabled,
+            "power_mode": power_mode,
             "timezone": sched.get("timezone", DEFAULT_TIMEZONE),
             "local_time": now_dt.strftime("%H:%M"),
             "local_day": DAY_LABELS_DE[DAY_KEYS[now_dt.weekday()]],
@@ -603,9 +610,14 @@ class DisplayScheduleManager:
             "all_off": all_off,
             "override": {"primary": ov_p, "secondary": ov_s},
             "override_active": (ov_p is not None) or (ov_s is not None),
-            "next_change_primary": p_next["label"] if p_next else "",
-            "next_change_secondary": (s_next["label"] if s_next else "") if has_sec else "",
+            "next_change_primary": p_next["label"] if (p_next and power_mode == "schedule") else "",
+            "next_change_secondary": (s_next["label"] if (s_next and power_mode == "schedule") else "") if has_sec else "",
         }
+
+    def clear_overrides(self) -> None:
+        with self._lock:
+            self._override["primary"] = None
+            self._override["secondary"] = None
 
     def set_override(self, action: str, target: str = "both") -> dict[str, Any]:
         val: str | None = None if action == "auto" else action
@@ -615,6 +627,33 @@ class DisplayScheduleManager:
             if target in ("both", "secondary"):
                 self._override["secondary"] = val
         return self.sync_now(force=True)
+
+    def _ensure_x11_awake(self) -> None:
+        """Schaltet Monitor ein und deaktiviert X11-DPMS & Bildschirmschoner vollstaendig."""
+        if not shutil.which("xset"):
+            return
+        run_cmd(["xset", "dpms", "force", "on"], timeout=4)
+        run_cmd(["xset", "dpms", "0", "0", "0"], timeout=4)
+        run_cmd(["xset", "-dpms"], timeout=4)
+        run_cmd(["xset", "s", "off"], timeout=4)
+        run_cmd(["xset", "s", "noblank"], timeout=4)
+        run_cmd(["xset", "s", "reset"], timeout=4)
+
+    def _guard_dpms_disabled(self) -> None:
+        """Prueft leichtgewichtig via 'xset q', ob DPMS/Blanking versehentlich wieder aktiv ist."""
+        if not shutil.which("xset"):
+            return
+        res = run_cmd(["xset", "q"], timeout=3)
+        if res.returncode != 0:
+            return
+        out = res.stdout
+        if (
+            "DPMS is Enabled" in out
+            or "Monitor is Off" in out
+            or "Monitor is in Standby" in out
+            or "Monitor is in Suspend" in out
+        ):
+            self._ensure_x11_awake()
 
     def _set_touch_enabled(self, cfg: dict[str, Any], enabled: bool) -> None:
         touch_dev = (cfg.get("touch") or {}).get("device", "").strip()
@@ -689,10 +728,12 @@ class DisplayScheduleManager:
         apply_output = ""
         warnings: list[str] = []
 
-        # Nichts an X11 tun, wenn Zeitplan aus ist, kein Override aktiv und kein force
+        # Im Modus 'Immer ein' (Zeitplan aus, kein Override, kein force): nur leichtgewichtig DPMS-Aus absichern
         if not status["enabled"] and not status["override_active"] and not force:
-            if prev_tuple is not None and not prev_tuple[2]:
-                return {"status": status, "apply_ok": True, "output": "", "warnings": []}
+            self._guard_dpms_disabled()
+            with self._lock:
+                self._applied_state = target_tuple
+            return {"status": status, "apply_ok": True, "output": "", "warnings": []}
 
         # 1) Komplett-Standby (alle aktiven Displays AUS)
         if status["all_off"]:
@@ -708,15 +749,10 @@ class DisplayScheduleManager:
                 self._applied_state = target_tuple
             return {"status": status, "apply_ok": True, "output": "Standby (DPMS off, Touch aus, Audio stumm)", "warnings": []}
 
-        # 2) Mindestens ein Display EIN
+        # 2) Mindestens ein Display EIN (Modus 'Immer ein' oder aktive Zeitplan-Phase)
         if state_changed or force:
             waking_from_dpms = prev_tuple is not None and prev_tuple[2]
-            if shutil.which("xset"):
-                run_cmd(["xset", "dpms", "force", "on"], timeout=4)
-                run_cmd(["xset", "-dpms"], timeout=4)
-                run_cmd(["xset", "s", "off"], timeout=4)
-                run_cmd(["xset", "s", "noblank"], timeout=4)
-                run_cmd(["xset", "s", "reset"], timeout=4)
+            self._ensure_x11_awake()
             if waking_from_dpms:
                 # Kurz warten, bis HDMI/DP-Monitor EDID nach Standby wieder meldet
                 time.sleep(1.0)
@@ -728,8 +764,13 @@ class DisplayScheduleManager:
                 force_off_secondary=status["has_secondary"] and not status["secondary_on"],
                 force_mute=False,
             )
+            # Nach xrandr nochmals DPMS/Screensaver explizit aus (manche Treiber setzen Timer bei xrandr zurueck)
+            self._ensure_x11_awake()
             with self._lock:
                 self._applied_state = target_tuple
+        else:
+            # Im Hintergrund absichern, dass DPMS/Blanking nicht von alleine wieder anspringt
+            self._guard_dpms_disabled()
 
         return {"status": status, "apply_ok": apply_ok, "output": apply_output, "warnings": warnings}
 
@@ -743,11 +784,7 @@ class DisplayScheduleManager:
             self._wakeup.clear()
             try:
                 cfg = load_config(ensure_id=False)
-                sched = cfg.get("schedule") or {}
-                with self._lock:
-                    has_override = any(v is not None for v in self._override.values())
-                if sched.get("enabled") or has_override:
-                    self.sync_now(cfg=cfg, force=False)
+                self.sync_now(cfg=cfg, force=False)
             except Exception:
                 pass
             self._wakeup.wait(20.0)
@@ -3043,7 +3080,8 @@ def save_settings():
     # mDNS-Alias sofort aktualisieren, falls sich die Kiosk-ID geaendert hat
     mdns_manager.sync_now(cfg.get("device_id"))
 
-    # Konfiguration inkl. Zeitplan-Zustand sofort anwenden
+    # Konfiguration inkl. Zeitplan-Zustand sofort anwenden (vorherige manuelle Overrides loeschen)
+    schedule_manager.clear_overrides()
     sync_res = schedule_manager.sync_now(cfg=cfg, force=True)
     schedule_manager.trigger_wakeup()
     apply_ok = sync_res["apply_ok"]
@@ -3451,27 +3489,58 @@ def api_update_apply():
 
 @app.route("/api/display-power", methods=["POST"])
 def api_display_power():
-    """Manuelles Ein-/Ausschalten (Standby) oder Zuruecksetzen auf Zeitplan-Automatik."""
+    """Schaltet dauerhaft auf 'Immer ein' (always_on/on), 'Zeitplan-Automatik' (schedule/auto) oder 'Standby' (off)."""
     payload = request.get_json(silent=True) or {}
     action = str(payload.get("action", "")).strip().lower()
     target = str(payload.get("target", "both")).strip().lower()
 
-    if action not in ("on", "off", "auto"):
-        return jsonify({"ok": False, "message": "Ungueltige Aktion (erlaubt: on, off, auto)."}), 400
+    if action not in ("always_on", "on", "schedule", "auto", "off"):
+        return jsonify({"ok": False, "message": "Ungueltige Aktion (erlaubt: always_on, on, schedule, auto, off)."}), 400
     if target not in ("both", "primary", "secondary"):
         return jsonify({"ok": False, "message": "Ungueltiges Ziel (erlaubt: both, primary, secondary)."}), 400
 
-    res = schedule_manager.set_override(action=action, target=target)
+    # Bei globalem Umschalten (both) wird 'Immer ein' bzw. 'Zeitplan-Automatik' dauerhaft in config.json gespeichert,
+    # sodass Neustarts/Updates/Speichervorgaenge den gewuenschten Modus niemals wieder ueberschreiben!
+    if target == "both" and action in ("always_on", "on", "schedule", "auto"):
+        cfg = load_config(ensure_id=False)
+        sched = cfg.setdefault("schedule", make_default_schedule())
+        enable_sched = action in ("schedule", "auto")
+        sched["enabled"] = enable_sched
+        try:
+            save_config_atomic(cfg)
+        except OSError as exc:
+            return jsonify({"ok": False, "message": f"Konnte Modus nicht speichern: {exc}"}), 500
+        schedule_manager.clear_overrides()
+        res = schedule_manager.sync_now(cfg=cfg, force=True)
+        schedule_manager.trigger_wakeup()
+        msg = (
+            "Modus 'Immer ein' dauerhaft aktiviert – Display bleibt eingeschaltet (kein automatischer Standby)."
+            if not enable_sched
+            else "Modus 'Zeitplan-Automatik' dauerhaft aktiviert und sofort angewendet."
+        )
+        return jsonify(
+            {
+                "ok": res["apply_ok"],
+                "message": msg,
+                "schedule_enabled": enable_sched,
+                "schedule_status": res["status"],
+                "warnings": res["warnings"],
+            }
+        )
+
+    norm_action = "on" if action == "always_on" else ("auto" if action == "schedule" else action)
+    res = schedule_manager.set_override(action=norm_action, target=target)
     status = res["status"]
     labels = {
-        "on": "Display(s) eingeschaltet (manuelle Uebersteuerung aktiv – Aufloesung, Touch & Audio wiederhergestellt).",
-        "off": "Display(s) in Standby versetzt (Touch gesperrt, Audio stummgeschaltet).",
+        "on": "Display eingeschaltet (manuelle Uebersteuerung aktiv – Aufloesung, Touch & Audio wiederhergestellt).",
+        "off": "Display(s) in manuellen Standby versetzt (Touch gesperrt, Audio stummgeschaltet).",
         "auto": "Zeitplan-Automatik wieder aktiv.",
     }
     return jsonify(
         {
             "ok": res["apply_ok"],
-            "message": labels[action],
+            "message": labels[norm_action],
+            "schedule_enabled": bool(status.get("enabled", False)),
             "schedule_status": status,
             "warnings": res["warnings"],
         }
