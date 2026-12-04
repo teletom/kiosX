@@ -47,7 +47,7 @@ Systemstart (Ubuntu Server minimized)
 ### Repository (`/opt/kiosX`)
 ```text
 /opt/kiosX/
-├── VERSION                    # Semantische Versionsnummer (aktuell 2.1.0)
+├── VERSION                    # Semantische Versionsnummer (aktuell 2.2.0)
 ├── install.sh                 # Idempotentes Installations- & Update-Skript
 ├── kiosx                      # SSH-faehiges CLI-Tool (verlinkt als /usr/local/bin/kiosx)
 ├── kiosk-watchdog.sh          # Chromium-Watchdog-Schleife (POSIX sh, Modus- & Pause-Flag-faehig)
@@ -58,6 +58,7 @@ Systemstart (Ubuntu Server minimized)
 │   └── jukebox-install.sh     # Idempotenter 1-Klick-Installer/Updater fuer teletom/party-jukebox (inkl. /srv/musik)
 ├── scripts/
 │   ├── set-hostname.sh        # Root-Hilfsskript fuer Hostname-Aenderung (hostnamectl, /etc/hosts, xauth, Avahi)
+│   ├── tailscale-ctl.sh       # Root-Hilfsskript fuer Tailscale/Tailnet (Login-Link, Auth-Key, Logout, Install)
 │   └── prepare-clone.sh       # Master-Image-Vorbereitung fuer Clonezilla/dd (machine-id, SSH-Keys, Tailscale, Kiosk-ID)
 ├── wifi.conf                  # Standard-WLAN-Netzwerke (SSID=PASSWORT) fuer Netplan
 ├── templates/
@@ -283,6 +284,9 @@ Alle Hardware-Aufrufe laufen mit `LC_ALL=C`, `DISPLAY=:0`, `XAUTHORITY` und `XDG
 | `POST /api/identify` | Blendet Kiosk-ID, IPs, QR-Code & Button „Web-UI oeffnen“ fuer N Sekunden (Standard 10 s) ein – ohne Browser-Neustart |
 | `POST /api/local-ui` | Oeffnet oder schliesst die Web-UI direkt am Kiosk-Bildschirm (`{"action": "open"\|"close"}`, inkl. „Zurueck zum Kiosk“-Button) |
 | `POST /api/system-hostname` | Aendert den Rechnernamen live (`hostnamectl`, `/etc/hosts`, `xauth`, `avahi-daemon`, optional Tailscale) ohne sudoers-Wildcards |
+| `GET /api/tailscale/status` | Liefert Live-Status von Tailscale (`installed`, `connected`, `ip`, `dns_name`, `auth_url`, `version`) |
+| `GET /api/tailscale/qr.svg` | Erzeugt lokalen SVG-QR-Code ausschliesslich fuer die aktive Tailscale-Login-URL |
+| `POST /api/tailscale/action` | Steuert Tailscale (`login`, `authkey`, `logout`, `install`) ueber `scripts/tailscale-ctl.sh` (Auth-Keys werden niemals gespeichert) |
 | `POST /api/system-power` | Fuehrt System-Neustart (`reboot`) oder Herunterfahren (`shutdown`) per minimalem sudoers-Eintrag aus |
 | `GET /api/apps/jukebox/status` | Liefert Installations-, Prozess-, Healthcheck- (`Songs`, `Clients`, `PID`, `Laufzeit`) und Installationsstatus der Party-Jukebox |
 | `POST /api/apps/jukebox/install` | Startet idempotente Installation/Aktualisierung (`apps/jukebox-install.sh`) im Hintergrund; aktiviert & startet optional die Jukebox direkt im Anschluss |
@@ -333,7 +337,7 @@ kiosx shutdown                  # Kiosk-Rechner sauber herunterfahren
 - **LAN/WLAN-PIN-Schutz:** Zugriffe aus dem lokalen LAN/WLAN erfordern den Zugangscode (Standard `050477`, konfigurierbar in `config.json` unter `auth.lan_pin`) inkl. Brute-Force-Sperre (5 Fehlversuche → 60 s Sperre) und signiertem `HttpOnly`-Session-Cookie (8 h). **Tailscale** (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`) und **Localhost** werden direkt ueber die echte TCP-Gegenstelle (`remote_addr`) ohne Code zugelassen.
 - **Globale Admin-Touch-Geste:** Ein passiver `stdbuf -oL xinput test-xi2 --root`-Listener (inkl. `RawTouchBegin`/`RawButtonPress` + `libX11.XQueryPointer` fuer Vollbild-Chromium) erkennt **4× Oben-Links → 4× Oben-Rechts** (automatisch kompatibel zu jeder Display-Drehung, mit 120 ms Entprellung) und blendet das 10-Sekunden-Info-Overlay ein.
 - **Kein Root im Web-UI:** `kiosk-ui.service` laeuft als unprivilegierter Kiosk-Benutzer.
-- **Eingeschraenkte Update-, App-, Hostname- & Power-Rechte:** `/etc/sudoers.d/kiosx-updater` (`0440`, `visudo`-geprueft) erlaubt passwortlos ausschliesslich `systemctl restart kiosk-ui.service`, `systemctl reboot`, `systemctl poweroff`, `bash /opt/kiosX/install.sh --skip-netplan`, `bash /opt/kiosX/apps/jukebox-install.sh` und `bash /opt/kiosX/scripts/set-hostname.sh`.
+- **Eingeschraenkte Update-, App-, Hostname-, Tailscale- & Power-Rechte:** `/etc/sudoers.d/kiosx-updater` (`0440`, `visudo`-geprueft) erlaubt passwortlos ausschliesslich `systemctl restart kiosk-ui.service`, `systemctl reboot`, `systemctl poweroff`, `bash /opt/kiosX/install.sh --skip-netplan`, `bash /opt/kiosX/apps/jukebox-install.sh`, `bash /opt/kiosX/scripts/set-hostname.sh` und `bash /opt/kiosX/scripts/tailscale-ctl.sh`.
 
 ### Rollout per Image-Klonen (Clonezilla / `dd`)
 1. Referenzgeraet vollstaendig aktualisieren und testen.
@@ -344,7 +348,7 @@ kiosx shutdown                  # Kiosk-Rechner sauber herunterfahren
    *(Optional `--reset-hardware`, falls Zielgeraete andere Monitore/Touchscreens haben.)*
    Dies leert `/etc/machine-id` (eindeutige DHCP-IP pro Klon), entfernt SSH-Hostkeys inkl. automatischer First-Boot-Neugenerierung (`kiosx-firstboot-ssh.service`), bereinigt `/var/lib/tailscale/tailscaled.state`, leert `device_id` & `.flask_secret` sowie Chromium-Profile – behaelt aber `/opt/kiosX`, `/opt/party-jukebox`, `/srv/musik`, Netplan, `wifi.conf` und `~/.git-credentials`.
 3. Image ziehen und auf neue Mini-PCs aufspielen.
-4. Beim ersten Start erzeugt jeder Klon automatisch eine neue IP, neue SSH-Keys und eine neue 4-stellige Kiosk-ID (sichtbar auf `/splash`). Im Web-UI unter **System & Sicherheit** nur noch den neuen **Rechnernamen** eintragen (und bei Bedarf `sudo tailscale up`).
+4. Beim ersten Start erzeugt jeder Klon automatisch eine neue IP, neue SSH-Keys und eine neue 4-stellige Kiosk-ID (sichtbar auf `/splash`). Im Web-UI unter **System & Sicherheit** einfach den neuen **Rechnernamen** eintragen und direkt darunter im Abschnitt **Tailscale / Tailnet** per Login-Link (oder Auth-Key) ins Tailnet aufnehmen – komplett ohne Tastatur oder SSH.
 - **Snap-Confinement:** Profilverzeichnisse fuer Snap-Chromium liegen unter `~/snap/chromium/common/` (`kiosx-profile`, `kiosx-touch-test`, `kiosx-overlay`, `kiosx-local-ui`) statt in gesperrten Dot-Verzeichnissen.
 - **Geschuetzte Credentials & Secrets:** `/etc/netplan/50-kiosx-network.yaml`, `/etc/kiosk/.flask_secret` und `~/.git-credentials` erhalten strikt `chmod 0600`.
 - **URL-Validierung:** `app.py` blockiert unzulaessige Schemes (`javascript:`, `data:`, `file://` bei Wallpapers) und begrenzt Wallpaper-Downloads auf gueltige Bild-Header bis max. 15 MB.

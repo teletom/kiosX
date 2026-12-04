@@ -1313,6 +1313,124 @@
           </div>
         </details>
 
+        <details class="section-card" data-section="tailscale" data-acc-group="system">
+          <summary>
+            <span class="summary-title">Tailscale / Tailnet (Fernzugriff)</span>
+            <span class="summary-meta" id="meta-tailscale">
+              {% if tailscale_status.connected %}
+                Verbunden &middot; {{ tailscale_status.ip }}
+              {% elif not tailscale_status.installed %}
+                Nicht installiert
+              {% else %}
+                Getrennt
+              {% endif %}
+            </span>
+          </summary>
+          <div class="section-body">
+            <div class="net-strip" id="ts-status-strip" style="justify-content: space-between; align-items: center;">
+              <div style="display: flex; flex-wrap: wrap; gap: 0.45rem 1rem; align-items: center;">
+                <span class="badge" id="ts-state-badge">
+                  <span class="dot {{ 'ok' if tailscale_status.connected else ('warn' if tailscale_status.installed else 'err') }}" id="ts-state-dot"></span>
+                  <span id="ts-state-text">
+                    {% if tailscale_status.connected %}Verbunden{% elif not tailscale_status.installed %}Nicht installiert{% else %}Getrennt{% endif %}
+                  </span>
+                </span>
+                <span id="ts-ip-wrap" {% if not tailscale_status.ip %}hidden{% endif %}>
+                  <strong>IP:</strong> <code id="ts-ip-val">{{ tailscale_status.ip }}</code>
+                </span>
+                <span id="ts-dns-wrap" {% if not tailscale_status.dns_name %}hidden{% endif %}>
+                  <strong>MagicDNS:</strong> <code id="ts-dns-val">{{ tailscale_status.dns_name }}</code>
+                </span>
+                <span id="ts-ver-wrap" {% if not tailscale_status.version %}hidden{% endif %}>
+                  <small style="opacity: 0.75;" id="ts-ver-val">v{{ tailscale_status.version }}</small>
+                </span>
+              </div>
+              <button type="button" id="btn-ts-refresh" class="outline secondary" style="width: auto; margin: 0; padding: 0.3rem 0.7rem; font-size: 0.8rem;">
+                Status aktualisieren
+              </button>
+            </div>
+
+            <!-- Fall 1: Tailscale nicht installiert -->
+            <div id="ts-not-installed" {% if tailscale_status.installed %}hidden{% endif %}>
+              <div class="hw-alert">
+                Tailscale ist auf diesem Ger&auml;t noch nicht installiert. Mit einem Klick wird das offizielle Tailscale-Paket eingerichtet.
+              </div>
+              <div class="row-actions">
+                <button type="button" id="btn-ts-install">Tailscale installieren</button>
+              </div>
+            </div>
+
+            <!-- Fall 2: Installiert, aber getrennt / Anmeldung erforderlich -->
+            <div id="ts-disconnected" {% if not tailscale_status.installed or tailscale_status.connected %}hidden{% endif %}>
+              <p class="helper-text" style="margin-top: 0;">
+                Verbinde dieses Ger&auml;t als <strong><code id="ts-target-hostname">{{ hardware.system.hostname }}</code></strong> mit deinem Tailnet &ndash; direkt per Browser-Login oder optional per Auth-Key.
+              </p>
+
+              <div class="row-actions">
+                <button type="button" id="btn-ts-login">Mit Tailscale verbinden (Login-Link)</button>
+              </div>
+
+              <div id="ts-auth-box" hidden style="margin-top: 0.9rem; padding: 1rem; border-radius: 0.65rem; border: 1px solid var(--kiosx-accent); background: rgba(37, 99, 235, 0.06);">
+                <div style="display: flex; flex-wrap: wrap; gap: 1rem; align-items: center;">
+                  <div style="flex: 1 1 240px;">
+                    <div style="font-weight: 700; margin-bottom: 0.35rem;">Anmeldung im Browser best&auml;tigen</div>
+                    <p class="helper-text" style="margin-bottom: 0.55rem;">
+                      &Ouml;ffne den Link am Smartphone/PC oder scanne den QR-Code &ndash; das Web-UI erkennt die Verbindung danach automatisch.
+                    </p>
+                    <div class="row-actions" style="margin-top: 0;">
+                      <a id="ts-auth-link-btn" href="#" target="_blank" rel="noopener noreferrer" role="button" style="width: auto; margin: 0;">
+                        Tailscale-Login &ouml;ffnen &nearr;
+                      </a>
+                    </div>
+                    <div style="margin-top: 0.5rem; font-size: 0.78rem; word-break: break-all;">
+                      <code id="ts-auth-url-text"></code>
+                    </div>
+                    <div style="margin-top: 0.45rem; font-size: 0.8rem; opacity: 0.8;" id="ts-poll-hint">
+                      Warte auf Best&auml;tigung im Browser&hellip;
+                    </div>
+                  </div>
+                  <div id="ts-qr-wrap" style="background: #ffffff; padding: 0.55rem; border-radius: 0.6rem; border: 1px solid #cbd5e1; width: 156px; height: 156px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+                    <img id="ts-qr-img" src="" alt="Tailscale Login QR-Code" style="width: 140px; height: 140px; display: block;">
+                  </div>
+                </div>
+              </div>
+
+              <hr>
+
+              <label for="ts-authkey">
+                Alternative f&uuml;r Serien-Rollout: Tailscale Auth-Key (optional, wird niemals gespeichert)
+                <div class="inline-input-group">
+                  <input
+                    type="password"
+                    id="ts-authkey"
+                    placeholder="tskey-auth-..."
+                    autocomplete="off"
+                    autocapitalize="none"
+                  >
+                  <button type="button" id="btn-ts-authkey" class="secondary outline">
+                    Mit Auth-Key verbinden
+                  </button>
+                </div>
+              </label>
+            </div>
+
+            <!-- Fall 3: Verbunden -->
+            <div id="ts-connected" {% if not tailscale_status.connected %}hidden{% endif %}>
+              <div class="row-actions" style="margin-top: 0;">
+                <a id="ts-ui-link" href="{{ tailscale_status.ui_url or '#' }}" target="_blank" rel="noopener noreferrer" role="button" class="outline" style="width: auto; margin: 0;">
+                  Web-UI &uuml;ber Tailscale &ouml;ffnen &nearr;
+                </a>
+                <button type="button" id="btn-ts-logout" class="outline btn-danger">
+                  Vom Tailnet trennen (Logout)
+                </button>
+              </div>
+              <small class="helper-text" style="margin-top: 0.45rem; margin-bottom: 0;">
+                Zugriffe &uuml;ber das Tailnet ben&ouml;tigen keinen LAN-Zugangscode. Tipp: Vor dem Image-Klonen trennt <code>sudo kiosx prepare-clone</code> Tailscale automatisch.
+              </small>
+            </div>
+          </div>
+        </details>
+
         <details class="section-card" data-section="updates" data-acc-group="system">
           <summary>
             <span class="summary-title">kiosX Updates &amp; Stromversorgung</span>
@@ -1386,6 +1504,7 @@
     let currentConfig = {{ config | tojson }};
     let currentHardware = {{ hardware | tojson }};
     let currentJukebox = {{ jukebox_status | tojson }};
+    let currentTailscale = {{ tailscale_status | tojson }};
     const SCHEDULE_PRESETS = {{ schedule_presets | tojson }};
 
     const DAY_DEFS = [
@@ -2106,6 +2225,7 @@
       populateAudioCards(currentConfig.audio.card, currentConfig.audio.profile);
       initScheduleUI();
       renderJukeboxStatus(currentJukebox);
+      renderTailscaleStatus(currentTailscale);
       updateStatusBadges();
       refreshSectionSummaries();
       restoreOpenSections();
@@ -2504,6 +2624,8 @@
         if (headerHostEl) headerHostEl.textContent = `${applied} · ${ip}:${port}`;
         const infoHostMdns = $("info-host-mdns");
         if (infoHostMdns) infoHostMdns.textContent = `http://${applied}.local:${port}`;
+        const tsTargetHost = $("ts-target-hostname");
+        if (tsTargetHost) tsTargetHost.textContent = applied;
         if (typeof refreshSectionSummaries === "function") refreshSectionSummaries();
         showToast(data.message || `Rechnername auf "${applied}" geaendert.`, "success");
       } catch (err) {
@@ -2511,6 +2633,161 @@
       } finally {
         setBusy(btn, false);
       }
+    });
+
+    // -------------------------------------------------------------------------
+    // Tailscale / Tailnet Verwaltung (Login-Link + QR, Auth-Key, Logout, Install)
+    // -------------------------------------------------------------------------
+    let tsPollTimer = null;
+    let tsLastAuthUrl = "";
+    let tsClientViaTailscale = false;
+
+    function stopTailscalePoll() {
+      if (tsPollTimer) {
+        clearInterval(tsPollTimer);
+        tsPollTimer = null;
+      }
+    }
+
+    function startTailscalePoll() {
+      if (tsPollTimer) return;
+      tsPollTimer = setInterval(async () => {
+        try {
+          const res = await fetch("/api/tailscale/status", { cache: "no-store" });
+          const data = await res.json();
+          if (res.ok && data.ok && data.tailscale) {
+            tsClientViaTailscale = Boolean(data.client_via_tailscale);
+            const wasConnected = Boolean(currentTailscale && currentTailscale.connected);
+            renderTailscaleStatus(data.tailscale);
+            if (!wasConnected && data.tailscale.connected) {
+              stopTailscalePoll();
+              showToast(`Tailscale verbunden! Neue Tailscale-IP: ${data.tailscale.ip}`, "success");
+            }
+          }
+        } catch (_) {}
+      }, 2500);
+    }
+
+    function renderTailscaleStatus(ts) {
+      if (!ts) return;
+      currentTailscale = ts;
+
+      const dotCls = ts.connected ? "ok" : (ts.installed ? "warn" : "err");
+      const stateLabel = ts.connected
+        ? "Verbunden"
+        : (!ts.installed ? "Nicht installiert" : (ts.auth_url ? "Anmeldung offen" : "Getrennt"));
+
+      $("ts-state-dot").className = `dot ${dotCls}`;
+      $("ts-state-text").textContent = stateLabel;
+      $("meta-tailscale").textContent = ts.connected
+        ? `Verbunden · ${ts.ip}`
+        : (!ts.installed ? "Nicht installiert" : (ts.auth_url ? "Anmeldung offen" : "Getrennt"));
+
+      $("ts-ip-wrap").hidden = !ts.ip;
+      $("ts-ip-val").textContent = ts.ip || "";
+      $("ts-dns-wrap").hidden = !ts.dns_name;
+      $("ts-dns-val").textContent = ts.dns_name || "";
+      $("ts-ver-wrap").hidden = !ts.version;
+      $("ts-ver-val").textContent = ts.version ? `v${ts.version}` : "";
+
+      $("ts-not-installed").hidden = Boolean(ts.installed);
+      $("ts-disconnected").hidden = !ts.installed || Boolean(ts.connected);
+      $("ts-connected").hidden = !ts.connected;
+
+      if (ts.connected && ts.ui_url) {
+        $("ts-ui-link").href = ts.ui_url;
+      }
+
+      const authBox = $("ts-auth-box");
+      if (!ts.connected && ts.auth_url) {
+        authBox.hidden = false;
+        $("ts-auth-link-btn").href = ts.auth_url;
+        $("ts-auth-url-text").textContent = ts.auth_url;
+        if (ts.auth_url !== tsLastAuthUrl) {
+          tsLastAuthUrl = ts.auth_url;
+          $("ts-qr-img").src = `/api/tailscale/qr.svg?t=${Date.now()}`;
+        }
+        startTailscalePoll();
+      } else {
+        authBox.hidden = true;
+        if (ts.connected || !ts.installed) {
+          tsLastAuthUrl = "";
+          stopTailscalePoll();
+        }
+      }
+    }
+
+    async function refreshTailscaleStatus(showFeedback = false) {
+      try {
+        const res = await fetch("/api/tailscale/status", { cache: "no-store" });
+        const data = await res.json();
+        if (res.ok && data.ok && data.tailscale) {
+          tsClientViaTailscale = Boolean(data.client_via_tailscale);
+          renderTailscaleStatus(data.tailscale);
+          if (showFeedback) showToast("Tailscale-Status aktualisiert.", "info");
+        }
+      } catch (err) {
+        if (showFeedback) showToast(`Tailscale-Statusfehler: ${err.message}`, "error");
+      }
+    }
+
+    async function runTailscaleAction(action, btn, extraPayload = {}) {
+      const busyLabels = {
+        install: "Installiere Tailscale...",
+        login: "Erstelle Login-Link...",
+        authkey: "Verbinde...",
+        logout: "Trenne...",
+      };
+      setBusy(btn, true, busyLabels[action] || "Arbeite...");
+      try {
+        const res = await fetch("/api/tailscale/action", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action, ...extraPayload }),
+        });
+        const data = await res.json();
+        if (data.tailscale) renderTailscaleStatus(data.tailscale);
+        if (!res.ok || !data.ok) {
+          showToast(data.message || "Tailscale-Aktion fehlgeschlagen.", "error");
+          return false;
+        }
+        showToast(data.message || "Tailscale-Aktion ausgefuehrt.", "success");
+        if (action === "login" && data.tailscale && !data.tailscale.connected) {
+          startTailscalePoll();
+        }
+        return true;
+      } catch (err) {
+        showToast(`Netzwerkfehler bei Tailscale: ${err.message}`, "error");
+        return false;
+      } finally {
+        setBusy(btn, false);
+      }
+    }
+
+    $("btn-ts-refresh").addEventListener("click", () => refreshTailscaleStatus(true));
+    $("btn-ts-install").addEventListener("click", (e) => runTailscaleAction("install", e.currentTarget));
+    $("btn-ts-login").addEventListener("click", (e) => runTailscaleAction("login", e.currentTarget));
+
+    $("btn-ts-authkey").addEventListener("click", async (e) => {
+      const keyInput = $("ts-authkey");
+      const keyVal = (keyInput.value || "").trim();
+      if (!keyVal || keyVal.length < 12) {
+        showToast("Bitte einen gueltigen Tailscale Auth-Key (z. B. tskey-auth-...) eingeben.", "error");
+        return;
+      }
+      const ok = await runTailscaleAction("authkey", e.currentTarget, { authkey: keyVal });
+      if (ok) keyInput.value = "";
+    });
+
+    $("btn-ts-logout").addEventListener("click", async (e) => {
+      await refreshTailscaleStatus(false);
+      const warnExtra = tsClientViaTailscale
+        ? "\n\nACHTUNG: Du bist aktuell selbst ueber Tailscale verbunden – diese Verbindung bricht beim Trennen sofort ab!"
+        : "";
+      if (!window.confirm(`Dieses Geraet wirklich vom Tailnet trennen (tailscale logout)?${warnExtra}`)) {
+        return;
+      }
+      await runTailscaleAction("logout", e.currentTarget);
     });
 
     // -------------------------------------------------------------------------

@@ -57,6 +57,9 @@ JUKEBOX_INSTALL_SCRIPT = REPO_DIR / "apps" / "jukebox-install.sh"
 JUKEBOX_INSTALL_LOG = Path("/tmp/kiosx-jukebox-install.log")
 SET_HOSTNAME_SCRIPT = REPO_DIR / "scripts" / "set-hostname.sh"
 PENDING_HOSTNAME_PATH = CONFIG_PATH.parent / ".pending-hostname"
+TAILSCALE_CTL_SCRIPT = REPO_DIR / "scripts" / "tailscale-ctl.sh"
+PENDING_TAILSCALE_PATH = CONFIG_PATH.parent / ".pending-tailscale"
+TAILSCALE_LOGIN_LOG = Path("/tmp/kiosx-tailscale-login.log")
 SECRET_KEY_PATH = CONFIG_PATH.parent / ".flask_secret"
 LISTEN_HOST = os.environ.get("KIOSX_HOST", "0.0.0.0")
 LISTEN_PORT = int(os.environ.get("KIOSX_PORT", "8080"))
@@ -67,6 +70,7 @@ TAILSCALE_V4 = ipaddress.ip_network("100.64.0.0/10")
 TAILSCALE_V6 = ipaddress.ip_network("fd7a:115c:a1e0::/48")
 
 _UPDATE_LOCK = threading.Lock()
+_TAILSCALE_LOCK = threading.Lock()
 _IDENTIFY_LOCK = threading.Lock()
 _IDENTIFY_TIMER: threading.Timer | None = None
 _LOGIN_LOCK = threading.Lock()
@@ -2664,11 +2668,13 @@ def index():
     config = load_config()
     hardware = collect_hardware(config)
     jukebox_status = jukebox_manager.get_status(config)
+    tailscale_status = get_tailscale_status()
     return render_template(
         "index.html",
         config=config,
         hardware=hardware,
         jukebox_status=jukebox_status,
+        tailscale_status=tailscale_status,
         schedule_presets=SCHEDULE_PRESETS,
         lan_session_active=(not is_trusted_client(request.remote_addr) and bool(session.get("lan_authed"))),
     )
@@ -3314,6 +3320,237 @@ def api_system_hostname():
             "message": f"Rechnername geaendert: '{old_host}' → '{info['hostname']}' (neu erreichbar unter http://{info['hostname']}.local:{LISTEN_PORT}).",
         }
     )
+
+
+def is_tailscale_client(remote_addr: str | None) -> bool:
+    """Prueft, ob die aktuelle HTTP-Anfrage ueber eine Tailscale-IP eingeht."""
+    if not remote_addr:
+        return False
+    addr_clean = remote_addr.split("%", 1)[0].strip()
+    try:
+        ip_obj = ipaddress.ip_address(addr_clean)
+    except ValueError:
+        return False
+    if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
+        ip_obj = ip_obj.ipv4_mapped
+    if isinstance(ip_obj, ipaddress.IPv4Address) and ip_obj in TAILSCALE_V4:
+        return True
+    if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj in TAILSCALE_V6:
+        return True
+    return False
+
+
+def get_tailscale_status() -> dict[str, Any]:
+    """Liest den aktuellen Tailscale-/Tailnet-Status ohne Root-Rechte."""
+    ts_bin = shutil.which("tailscale")
+    base: dict[str, Any] = {
+        "installed": bool(ts_bin),
+        "version": "",
+        "backend_state": "NotInstalled" if not ts_bin else "Unknown",
+        "connected": False,
+        "needs_login": False,
+        "online": False,
+        "ip": "",
+        "ips": [],
+        "hostname": "",
+        "dns_name": "",
+        "auth_url": "",
+        "ui_url": "",
+        "error": "",
+    }
+    if not ts_bin:
+        return base
+
+    try:
+        v_res = subprocess.run([ts_bin, "version"], capture_output=True, text=True, timeout=3, check=False)
+        if v_res.returncode == 0 and v_res.stdout.strip():
+            base["version"] = v_res.stdout.strip().splitlines()[0].strip()
+    except Exception:
+        pass
+
+    try:
+        s_res = subprocess.run([ts_bin, "status", "--json"], capture_output=True, text=True, timeout=4, check=False)
+    except Exception as exc:
+        base["error"] = str(exc)
+        return base
+
+    raw = (s_res.stdout or "").strip()
+    if not raw:
+        err_txt = (s_res.stderr or "").strip()
+        if "stopped" in err_txt.lower() or "not running" in err_txt.lower() or "connect" in err_txt.lower():
+            base["backend_state"] = "Stopped"
+            base["needs_login"] = True
+        base["error"] = err_txt
+        return base
+
+    try:
+        data = json.loads(raw)
+    except Exception as exc:
+        base["error"] = f"Status-JSON ungueltig: {exc}"
+        return base
+
+    state = str(data.get("BackendState") or "Unknown")
+    ips = [str(x) for x in (data.get("TailscaleIPs") or []) if x]
+    ipv4 = next((x for x in ips if "." in x), ips[0] if ips else "")
+    self_info = data.get("Self") or {}
+    dns_name = str(self_info.get("DNSName") or "").rstrip(".")
+    auth_url = str(data.get("AuthURL") or "").strip()
+
+    # Fallback: Login-URL aus /tmp/kiosx-tailscale-login.log auslesen, falls NeedsLogin aktiv
+    if not auth_url and state in ("NeedsLogin", "NoState") and TAILSCALE_LOGIN_LOG.is_file():
+        try:
+            log_txt = TAILSCALE_LOGIN_LOG.read_text(encoding="utf-8", errors="ignore")
+            matches = re.findall(r"https://login\.tailscale\.com/\S+", log_txt)
+            if matches:
+                auth_url = matches[-1].rstrip(".,;)")
+        except OSError:
+            pass
+
+    connected = state == "Running" and bool(ipv4)
+    base.update(
+        {
+            "backend_state": state,
+            "connected": connected,
+            "needs_login": state in ("NeedsLogin", "NoState", "Stopped"),
+            "online": bool(self_info.get("Online", False)),
+            "ip": ipv4,
+            "ips": ips,
+            "hostname": str(self_info.get("HostName") or ""),
+            "dns_name": dns_name,
+            "auth_url": auth_url if not connected else "",
+            "ui_url": f"http://{ipv4}:{LISTEN_PORT}" if connected else "",
+        }
+    )
+    return base
+
+
+@app.route("/api/tailscale/status", methods=["GET"])
+def api_tailscale_status():
+    return jsonify(
+        {
+            "ok": True,
+            "tailscale": get_tailscale_status(),
+            "client_via_tailscale": is_tailscale_client(request.remote_addr),
+        }
+    )
+
+
+@app.route("/api/tailscale/qr.svg", methods=["GET"])
+def api_tailscale_qr():
+    """Erzeugt einen SVG-QR-Code ausschliesslich fuer die aktive Tailscale-AuthURL."""
+    status = get_tailscale_status()
+    auth_url = status.get("auth_url") or ""
+    if not auth_url.startswith("https://"):
+        return Response(status=404)
+    svg = generate_qr_svg(auth_url)
+    if not svg:
+        return Response(status=404)
+    return Response(
+        svg,
+        mimetype="image/svg+xml",
+        headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+    )
+
+
+@app.route("/api/tailscale/action", methods=["POST"])
+def api_tailscale_action():
+    """Steuert Tailscale (login, authkey, logout, install) ueber scripts/tailscale-ctl.sh ohne Wildcards."""
+    payload = request.get_json(silent=True) or {}
+    action = str(payload.get("action") or "").strip().lower()
+    authkey = str(payload.get("authkey") or "").strip()
+
+    if action not in ("login", "authkey", "logout", "install"):
+        return jsonify({"ok": False, "message": "Ungueltige Tailscale-Aktion (erlaubt: login, authkey, logout, install)."}), 400
+
+    if action == "authkey":
+        if not authkey or any(ch.isspace() for ch in authkey) or len(authkey) < 12:
+            return jsonify({"ok": False, "message": "Bitte einen gueltigen Tailscale Auth-Key eingeben (z. B. tskey-auth-...)."}), 400
+
+    if not TAILSCALE_CTL_SCRIPT.is_file():
+        return jsonify({"ok": False, "message": f"Hilfsskript nicht gefunden: {TAILSCALE_CTL_SCRIPT}"}), 500
+
+    if not _TAILSCALE_LOCK.acquire(blocking=False):
+        return jsonify({"ok": False, "message": "Eine Tailscale-Aktion laeuft bereits – bitte kurz warten."}), 409
+
+    try:
+        if os.geteuid() != 0:
+            chk = subprocess.run(
+                ["sudo", "-n", "-l", "/usr/bin/bash", str(TAILSCALE_CTL_SCRIPT)],
+                capture_output=True,
+                text=True,
+                timeout=4,
+                check=False,
+            )
+            if chk.returncode != 0:
+                return (
+                    jsonify(
+                        {
+                            "ok": False,
+                            "message": "Fehlende sudoers-Berechtigung fuer tailscale-ctl.sh – bitte einmal 'sudo bash /opt/kiosX/install.sh --skip-netplan' ausfuehren.",
+                        }
+                    ),
+                    403,
+                )
+            cmd = ["sudo", "-n", "/usr/bin/bash", str(TAILSCALE_CTL_SCRIPT)]
+        else:
+            cmd = ["/usr/bin/bash", str(TAILSCALE_CTL_SCRIPT)]
+
+        try:
+            PENDING_TAILSCALE_PATH.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(str(PENDING_TAILSCALE_PATH), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump({"action": action, "authkey": authkey if action == "authkey" else ""}, fh)
+                fh.write("\n")
+        except OSError as exc:
+            return jsonify({"ok": False, "message": f"Konnte Tailscale-Auftrag nicht schreiben: {exc}"}), 500
+
+        timeout_sec = 180 if action == "install" else 45
+        try:
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_sec, check=False)
+        except subprocess.TimeoutExpired:
+            PENDING_TAILSCALE_PATH.unlink(missing_ok=True)
+            return jsonify({"ok": False, "message": f"Zeitueberschreitung bei Tailscale-Aktion '{action}'."}), 504
+        except OSError as exc:
+            PENDING_TAILSCALE_PATH.unlink(missing_ok=True)
+            return jsonify({"ok": False, "message": f"Fehler bei Tailscale-Aktion '{action}': {exc}"}), 500
+        finally:
+            PENDING_TAILSCALE_PATH.unlink(missing_ok=True)
+
+        status = get_tailscale_status()
+        if res.returncode != 0:
+            err_out = (res.stderr or res.stdout).strip() or f"Exit-Code {res.returncode}"
+            return jsonify({"ok": False, "message": f"Tailscale-Aktion fehlgeschlagen: {err_out}", "tailscale": status}), 500
+
+        if action == "install":
+            msg = f"Tailscale installiert ({status.get('version') or 'bereit'}) – du kannst das Geraet jetzt verbinden."
+        elif action == "login":
+            if status["connected"]:
+                msg = f"Tailscale ist bereits verbunden ({status['ip']})."
+            elif status["auth_url"]:
+                msg = "Login-Link erstellt – bitte Link oeffnen oder QR-Code scannen und anmelden."
+            else:
+                msg = "Anmeldevorgang gestartet – warte auf Login-Link..."
+        elif action == "authkey":
+            msg = (
+                f"Erfolgreich mit Tailnet verbunden ({status['ip']})."
+                if status["connected"]
+                else "Auth-Key uebermittelt – pruefe Verbindungsstatus."
+            )
+        else:
+            msg = "Geraet wurde vom Tailnet getrennt."
+
+        cfg = load_config(ensure_id=False)
+        return jsonify(
+            {
+                "ok": True,
+                "action": action,
+                "message": msg,
+                "tailscale": status,
+                "info": build_device_info(cfg),
+            }
+        )
+    finally:
+        _TAILSCALE_LOCK.release()
 
 
 @app.route("/api/system-power", methods=["POST"])
