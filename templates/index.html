@@ -391,6 +391,36 @@
       margin: 0.65rem 0 0;
     }
 
+    .preview-stage {
+      margin-top: 0.75rem;
+      background: #0b1120;
+      border: 1px solid var(--pico-muted-border-color, #334155);
+      border-radius: 0.6rem;
+      padding: 0.65rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 12rem;
+    }
+
+    .preview-stage img {
+      max-width: 100%;
+      max-height: 62vh;
+      width: auto;
+      height: auto;
+      border-radius: 0.4rem;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+      display: block;
+    }
+
+    .preview-placeholder {
+      color: #94a3b8;
+      font-size: 0.88rem;
+      text-align: center;
+      padding: 1.5rem 1rem;
+    }
+
     .inline-input-group {
       display: flex;
       gap: 0.5rem;
@@ -400,6 +430,9 @@
     .inline-input-group input {
       margin-bottom: 0;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    .inline-input-group input#device-id {
       text-transform: uppercase;
       letter-spacing: 0.1em;
       font-weight: 700;
@@ -803,6 +836,9 @@
               <button type="button" id="btn-restart-browser" class="secondary outline">
                 Browser neu starten
               </button>
+              <button type="button" id="btn-clear-cache" class="secondary outline" title="Leert Browser- &amp; Service-Worker-Cache (Logins/Cookies bleiben erhalten) und laedt neu">
+                Cache l&ouml;schen &amp; neu laden
+              </button>
               <a href="/splash" target="_blank" rel="noopener" role="button" class="secondary outline">
                 Start-Anzeige Vorschau
               </a>
@@ -917,6 +953,39 @@
             </div>
           </div>
         </article>
+
+        <!-- Live-Bildschirm-Vorschau (On-Demand + optionaler 2s-Auto-Refresh) -->
+        <details class="section-card" data-section="screen-preview" id="section-screen-preview">
+          <summary>
+            <span class="summary-title">Bildschirm-Vorschau (Live)</span>
+            <span class="summary-meta" id="meta-preview">Bei Bedarf aufklappen</span>
+          </summary>
+          <div class="section-body">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
+              <div style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
+                <button type="button" id="btn-preview-refresh" class="secondary outline" style="width: auto; margin: 0; padding: 0.35rem 0.8rem; font-size: 0.85rem;">
+                  Jetzt aktualisieren
+                </button>
+                <label style="margin: 0; display: inline-flex; align-items: center; gap: 0.45rem; font-size: 0.86rem; cursor: pointer;">
+                  <input type="checkbox" id="preview-auto-refresh" role="switch" style="margin: 0;">
+                  Live (alle 2&nbsp;s)
+                </label>
+              </div>
+              <small id="preview-meta-info" style="opacity: 0.78; font-size: 0.82rem;">Noch kein Bild geladen</small>
+            </div>
+
+            <div id="preview-standby-note" class="hw-alert" hidden style="margin-top: 0.65rem; margin-bottom: 0;">
+              Hinweis: Der Monitor befindet sich aktuell im Zeitplan-Standby (Display-Ausgang ist ausgeschaltet; gezeigt wird der X11-Framebuffer).
+            </div>
+
+            <div class="preview-stage">
+              <div id="preview-placeholder" class="preview-placeholder">
+                Klicke auf &bdquo;Jetzt aktualisieren&ldquo; oder aktiviere &bdquo;Live (alle 2&nbsp;s)&ldquo;, um den aktuellen Kiosk-Bildschirm anzuzeigen.
+              </div>
+              <img id="preview-img" src="" alt="Aktuelle Kiosk-Bildschirm-Vorschau" hidden>
+            </div>
+          </div>
+        </details>
       </section>
 
       <!-- ================================================================= -->
@@ -1480,6 +1549,12 @@
               <button type="button" id="btn-restart-browser-sys" class="secondary outline">
                 Browser neu starten
               </button>
+              <button type="button" id="btn-clear-cache-sys" class="secondary outline">
+                Cache l&ouml;schen &amp; neu laden
+              </button>
+              <button type="button" id="btn-reset-profile-sys" class="secondary outline" title="Loescht gesamtes Chromium-Profil inkl. Cookies &amp; LocalStorage">
+                Browser-Profil zur&uuml;cksetzen
+              </button>
               <button type="button" id="btn-sys-reboot" class="secondary outline">
                 Kiosk neu starten
               </button>
@@ -1614,7 +1689,9 @@
 
     function saveOpenSections() {
       try {
-        const openKeys = allSections.filter((el) => el.open).map((el) => el.dataset.section);
+        const openKeys = allSections
+          .filter((el) => el.open && el.dataset.section !== "screen-preview")
+          .map((el) => el.dataset.section);
         localStorage.setItem(STORAGE_KEY_SECTIONS, JSON.stringify(openKeys));
       } catch (_) {}
     }
@@ -2473,6 +2550,151 @@
 
     $("btn-restart-browser").addEventListener("click", (e) => doRestartBrowser(e.currentTarget));
     $("btn-restart-browser-sys").addEventListener("click", (e) => doRestartBrowser(e.currentTarget));
+
+    async function doClearCache(btn, fullReset = false) {
+      if (fullReset) {
+        if (!window.confirm("Wirklich das gesamte Browser-Profil zuruecksetzen? Dabei werden auch Cookies, gespeicherte Logins und LocalStorage geloescht.")) {
+          return;
+        }
+      }
+      setBusy(btn, true, fullReset ? "Setze zurueck..." : "Leere Cache...");
+      try {
+        const res = await fetch("/api/clear-cache", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ full_reset: Boolean(fullReset) }),
+        });
+        const data = await res.json();
+        if (res.ok && data.ok) {
+          updateTouchTestButton(false);
+          showToast(data.message || "Browser-Cache geleert.", "success");
+        } else {
+          showToast(data.message || "Cache konnte nicht geleert werden.", "warning", (data.errors || []).join("\n"));
+        }
+      } catch (err) {
+        showToast(`Fehler beim Cache-Loeschen: ${err.message}`, "error");
+      } finally {
+        setBusy(btn, false);
+      }
+    }
+
+    $("btn-clear-cache").addEventListener("click", (e) => doClearCache(e.currentTarget, false));
+    $("btn-clear-cache-sys").addEventListener("click", (e) => doClearCache(e.currentTarget, false));
+    $("btn-reset-profile-sys").addEventListener("click", (e) => doClearCache(e.currentTarget, true));
+
+    // -------------------------------------------------------------------------
+    // Live-Bildschirm-Vorschau (On-Demand + optionaler 2s-Auto-Refresh)
+    // -------------------------------------------------------------------------
+    const previewSection = $("section-screen-preview");
+    const previewImg = $("preview-img");
+    const previewPlaceholder = $("preview-placeholder");
+    const previewMetaInfo = $("preview-meta-info");
+    const previewStandbyNote = $("preview-standby-note");
+    const previewAutoToggle = $("preview-auto-refresh");
+    let previewTimer = null;
+    let previewBusy = false;
+    let previewObjectUrl = "";
+
+    function stopPreviewAutoRefresh() {
+      if (previewTimer) {
+        clearInterval(previewTimer);
+        previewTimer = null;
+      }
+    }
+
+    function isPreviewVisible() {
+      if (!previewSection || !previewSection.open) return false;
+      if (document.hidden) return false;
+      const modePanel = previewSection.closest(".tab-panel");
+      if (modePanel && modePanel.hidden) return false;
+      return true;
+    }
+
+    async function fetchScreenPreview(silent = false) {
+      if (previewBusy) return;
+      previewBusy = true;
+      const btn = $("btn-preview-refresh");
+      if (!silent) setBusy(btn, true, "Lade Bild...");
+      try {
+        const res = await fetch(`/api/screen-preview.jpg?max_dim=960&t=${Date.now()}`, { cache: "no-store" });
+        if (!res.ok) {
+          let errMsg = `Vorschau nicht verfuegbar (HTTP ${res.status})`;
+          try {
+            const j = await res.json();
+            if (j && j.message) errMsg = j.message;
+          } catch (_) {}
+          previewPlaceholder.textContent = errMsg;
+          previewPlaceholder.hidden = false;
+          previewImg.hidden = true;
+          previewMetaInfo.textContent = "Nicht verfuegbar";
+          if (!silent) showToast(errMsg, "warning");
+          return;
+        }
+        const blob = await res.blob();
+        const nextUrl = URL.createObjectURL(blob);
+        const oldUrl = previewObjectUrl;
+        previewObjectUrl = nextUrl;
+        previewImg.onload = () => {
+          if (oldUrl) URL.revokeObjectURL(oldUrl);
+        };
+        previewImg.src = nextUrl;
+        previewImg.hidden = false;
+        previewPlaceholder.hidden = true;
+
+        const screenSize = res.headers.get("X-Screen-Size") || "";
+        const inStandby = res.headers.get("X-Standby") === "1";
+        const kb = Math.round(blob.size / 1024);
+        const nowStr = new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        previewStandbyNote.hidden = !inStandby;
+        previewMetaInfo.textContent = `${screenSize ? screenSize + " · " : ""}${kb} KB · Stand ${nowStr}`;
+        $("meta-preview").textContent = previewAutoToggle.checked ? `Live · ${nowStr}` : `Stand ${nowStr}`;
+      } catch (err) {
+        if (!silent) showToast(`Fehler bei Bildschirm-Vorschau: ${err.message}`, "error");
+      } finally {
+        previewBusy = false;
+        if (!silent) setBusy(btn, false);
+      }
+    }
+
+    function syncPreviewTimer() {
+      stopPreviewAutoRefresh();
+      if (previewAutoToggle && previewAutoToggle.checked && isPreviewVisible()) {
+        previewTimer = setInterval(() => {
+          if (isPreviewVisible()) fetchScreenPreview(true);
+        }, 2000);
+      }
+    }
+
+    if (previewSection) {
+      previewSection.addEventListener("toggle", () => {
+        if (previewSection.open) {
+          fetchScreenPreview(true);
+          syncPreviewTimer();
+        } else {
+          stopPreviewAutoRefresh();
+          if (previewAutoToggle) previewAutoToggle.checked = false;
+          $("meta-preview").textContent = "Bei Bedarf aufklappen";
+        }
+      });
+    }
+
+    if ($("btn-preview-refresh")) {
+      $("btn-preview-refresh").addEventListener("click", () => fetchScreenPreview(false));
+    }
+
+    if (previewAutoToggle) {
+      previewAutoToggle.addEventListener("change", () => {
+        if (previewAutoToggle.checked) {
+          fetchScreenPreview(true);
+          syncPreviewTimer();
+        } else {
+          stopPreviewAutoRefresh();
+        }
+      });
+    }
+
+    document.addEventListener("visibilitychange", syncPreviewTimer);
+    tabButtons.forEach((b) => b.addEventListener("click", syncPreviewTimer));
 
     $("btn-identify").addEventListener("click", async () => {
       const btn = $("btn-identify");

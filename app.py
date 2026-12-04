@@ -71,6 +71,8 @@ TAILSCALE_V6 = ipaddress.ip_network("fd7a:115c:a1e0::/48")
 
 _UPDATE_LOCK = threading.Lock()
 _TAILSCALE_LOCK = threading.Lock()
+_PREVIEW_LOCK = threading.Lock()
+_PREVIEW_CACHE: dict[str, Any] = {"ts": 0.0, "max_dim": 0, "data": b"", "size": ""}
 _IDENTIFY_LOCK = threading.Lock()
 _IDENTIFY_TIMER: threading.Timer | None = None
 _LOGIN_LOCK = threading.Lock()
@@ -1586,6 +1588,240 @@ def restart_kiosk_browser_now() -> bool:
     return signalled
 
 
+def get_kiosk_browser_profile_dirs() -> list[Path]:
+    """Liefert vorhandene Haupt-Kiosk-Chromium-Profilverzeichnisse (Snap & natives apt)."""
+    candidates = [
+        Path.home() / "snap" / "chromium" / "common" / "kiosx-profile",
+        Path.home() / ".config" / "kiosx-chromium",
+    ]
+    return [p for p in candidates if p.is_dir()]
+
+
+def _path_size_bytes(path: Path) -> int:
+    total = 0
+    try:
+        if path.is_symlink():
+            return 0
+        if path.is_file():
+            return path.stat().st_size
+        if path.is_dir():
+            for root, _dirs, files in os.walk(path):
+                for f in files:
+                    fp = Path(root) / f
+                    try:
+                        if not fp.is_symlink():
+                            total += fp.stat().st_size
+                    except OSError:
+                        pass
+    except OSError:
+        pass
+    return total
+
+
+def clear_kiosk_browser_cache(full_reset: bool = False) -> dict[str, Any]:
+    """Stoppt Chromium kurz, leert Cache (oder gesamtes Profil) und startet sauber neu."""
+    stop_touch_test()
+    pause_flag = get_runtime_dir() / "kiosx-browser.paused"
+    patterns = ["kiosx-profile", "kiosx-chromium"]
+
+    freed_bytes = 0
+    cleared_items = 0
+    errors: list[str] = []
+
+    try:
+        # Watchdog kurz pausieren, damit Chromium nicht waehrend dem Loeschen neu startet
+        try:
+            pause_flag.write_text("clear-cache\n", encoding="utf-8")
+        except OSError:
+            pass
+
+        for pattern in patterns:
+            run_cmd(["pkill", "-TERM", "-f", pattern], timeout=4)
+
+        # Kurz warten, bis der Haupt-Chromium-Prozess beendet ist
+        for _ in range(15):
+            still_up = any(run_cmd(["pgrep", "-f", p], timeout=2).returncode == 0 for p in patterns)
+            if not still_up:
+                break
+            time.sleep(0.2)
+
+        for pattern in patterns:
+            run_cmd(["pkill", "-KILL", "-f", pattern], timeout=3)
+        time.sleep(0.2)
+
+        cache_subpaths = (
+            Path("Default") / "Cache",
+            Path("Default") / "Code Cache",
+            Path("Default") / "GPUCache",
+            Path("Default") / "DawnGraphiteCache",
+            Path("Default") / "DawnWebGPUCache",
+            Path("Default") / "Service Worker" / "CacheStorage",
+            Path("Default") / "Service Worker" / "ScriptCache",
+            Path("GrShaderCache"),
+            Path("ShaderCache"),
+            Path("GraphiteDawnCache"),
+            Path("Crash Reports"),
+        )
+
+        for prof_dir in get_kiosk_browser_profile_dirs():
+            _clear_chromium_singleton_locks(prof_dir)
+            if full_reset:
+                for child in list(prof_dir.iterdir()):
+                    freed_bytes += _path_size_bytes(child)
+                    try:
+                        if child.is_dir() and not child.is_symlink():
+                            shutil.rmtree(child, ignore_errors=False)
+                        else:
+                            child.unlink(missing_ok=True)
+                        cleared_items += 1
+                    except OSError as exc:
+                        errors.append(f"{child.name}: {exc}")
+            else:
+                for rel in cache_subpaths:
+                    target = prof_dir / rel
+                    if target.exists() or target.is_symlink():
+                        freed_bytes += _path_size_bytes(target)
+                        try:
+                            if target.is_dir() and not target.is_symlink():
+                                shutil.rmtree(target, ignore_errors=False)
+                            else:
+                                target.unlink(missing_ok=True)
+                            cleared_items += 1
+                        except OSError as exc:
+                            errors.append(f"{rel}: {exc}")
+    finally:
+        # Watchdog sofort wieder freigeben -> startet Chromium sauber neu
+        pause_flag.unlink(missing_ok=True)
+
+    return {
+        "ok": len(errors) == 0,
+        "full_reset": full_reset,
+        "cleared_items": cleared_items,
+        "freed_bytes": freed_bytes,
+        "freed_mb": round(freed_bytes / (1024 * 1024), 1),
+        "errors": errors,
+    }
+
+
+def _detect_x11_root_size() -> str | None:
+    """Ermittelt die aktuelle X11-Root-Aufloesung (z. B. 1080x1920) ueber xrandr."""
+    if not shutil.which("xrandr"):
+        return None
+    res = run_cmd(["xrandr", "--query"], timeout=4)
+    if res.returncode != 0:
+        return None
+    m = re.search(r"current\s+(\d+)\s*x\s*(\d+)", res.stdout)
+    if not m:
+        return None
+    return f"{m.group(1)}x{m.group(2)}"
+
+
+def capture_screen_preview_jpeg(max_dim: int = 960) -> tuple[bytes | None, str, str]:
+    """Erstellt ein skaliertes JPEG-Bild vom laufenden X11-Display (:0).
+
+    Rueckgabe: (jpeg_bytes | None, screen_size_str, error_msg)
+    """
+    max_dim = max(320, min(1920, int(max_dim)))
+    now = time.monotonic()
+    with _PREVIEW_LOCK:
+        if (
+            _PREVIEW_CACHE["data"]
+            and _PREVIEW_CACHE["max_dim"] == max_dim
+            and (now - _PREVIEW_CACHE["ts"]) < 0.6
+        ):
+            return _PREVIEW_CACHE["data"], _PREVIEW_CACHE["size"], ""
+
+        env = build_runtime_env()
+        display_name = env.get("DISPLAY", ":0")
+        screen_size = _detect_x11_root_size()
+        if not screen_size:
+            return None, "", "Keine aktive X11-Session unter DISPLAY=:0 erreichbar."
+
+        jpeg_bytes: bytes | None = None
+        last_err = ""
+
+        # Methode 1 (bevorzugt): ffmpeg x11grab direkt als JPEG in den Speicher (skaliert, keine Temp-Datei)
+        ffmpeg_bin = shutil.which("ffmpeg")
+        if ffmpeg_bin:
+            vf = f"scale='min({max_dim},iw)':'min({max_dim},ih)':force_original_aspect_ratio=decrease"
+            cmd = [
+                ffmpeg_bin,
+                "-nostdin",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "x11grab",
+                "-video_size",
+                screen_size,
+                "-i",
+                display_name,
+                "-frames:v",
+                "1",
+                "-vf",
+                vf,
+                "-q:v",
+                "6",
+                "-f",
+                "image2pipe",
+                "-vcodec",
+                "mjpeg",
+                "-",
+            ]
+            try:
+                proc = subprocess.run(cmd, env=env, capture_output=True, timeout=6, check=False)
+                if proc.returncode == 0 and proc.stdout.startswith(b"\xff\xd8"):
+                    jpeg_bytes = proc.stdout
+                else:
+                    last_err = (proc.stderr.decode("utf-8", errors="ignore") or "").strip()
+            except Exception as exc:
+                last_err = str(exc)
+
+        # Methode 2 (Fallback): scrot (leichtgewichtiges X11-Tool)
+        if jpeg_bytes is None and shutil.which("scrot"):
+            tmp_path: str | None = None
+            try:
+                fd, tmp_path = tempfile.mkstemp(prefix="kiosx-preview-", suffix=".jpg")
+                os.close(fd)
+                res = subprocess.run(
+                    ["scrot", "-o", "-q", "70", tmp_path],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=6,
+                    check=False,
+                )
+                if res.returncode == 0 and os.path.isfile(tmp_path):
+                    data = Path(tmp_path).read_bytes()
+                    if data.startswith(b"\xff\xd8"):
+                        jpeg_bytes = data
+                else:
+                    last_err = (res.stderr or res.stdout).strip() or last_err
+            except Exception as exc:
+                last_err = str(exc)
+            finally:
+                if tmp_path and os.path.exists(tmp_path):
+                    try:
+                        os.unlink(tmp_path)
+                    except OSError:
+                        pass
+
+        if jpeg_bytes is None:
+            if not ffmpeg_bin and not shutil.which("scrot"):
+                return None, screen_size, "Weder ffmpeg noch scrot installiert (bitte 'sudo bash /opt/kiosX/install.sh --skip-netplan' ausfuehren)."
+            return None, screen_size, f"Bildschirm-Aufnahme fehlgeschlagen: {last_err or 'unbekannter Fehler'}"
+
+        _PREVIEW_CACHE.update(
+            {
+                "ts": time.monotonic(),
+                "max_dim": max_dim,
+                "data": jpeg_bytes,
+                "size": screen_size,
+            }
+        )
+        return jpeg_bytes, screen_size, ""
+
+
 # ---------------------------------------------------------------------------
 # App-Manager: Party-Jukebox (https://github.com/teletom/party-jukebox)
 # ---------------------------------------------------------------------------
@@ -2989,6 +3225,51 @@ def restart_browser():
             "message": "Kein laufender Chromium-Prozess gefunden (Watchdog startet automatisch in X11).",
         }
     )
+
+
+@app.route("/api/clear-cache", methods=["POST"])
+def api_clear_cache():
+    """Leert den Chromium-Browser-Cache (optional komplettes Profil) und startet den Browser neu."""
+    payload = request.get_json(silent=True) or {}
+    full_reset = bool(payload.get("full_reset", False))
+    res = clear_kiosk_browser_cache(full_reset=full_reset)
+    freed_txt = f"{res['freed_mb']:.1f} MB".replace(".", ",")
+    if not res["ok"]:
+        return (
+            jsonify(
+                {
+                    **res,
+                    "message": f"Cache teilweise geleert ({freed_txt}), mit Hinweisen – Browser wird neu geladen.",
+                }
+            ),
+            200,
+        )
+    if full_reset:
+        msg = f"Komplettes Browser-Profil zurueckgesetzt ({freed_txt} entfernt) – Kiosk-Browser wird neu geladen."
+    else:
+        msg = f"Browser-Cache geleert ({freed_txt} entfernt, Logins/Cookies behalten) – Kiosk-Browser wird neu geladen."
+    return jsonify({**res, "message": msg})
+
+
+@app.route("/api/screen-preview.jpg", methods=["GET"])
+def api_screen_preview():
+    """Liefert ein aktuelles skaliertes JPEG-Bild des Kiosk-Displays (DISPLAY=:0)."""
+    try:
+        max_dim = int(request.args.get("max_dim", "960"))
+    except (TypeError, ValueError):
+        max_dim = 960
+
+    jpeg_bytes, screen_size, err_msg = capture_screen_preview_jpeg(max_dim=max_dim)
+    if not jpeg_bytes:
+        return jsonify({"ok": False, "message": err_msg or "Bildschirm-Vorschau nicht verfuegbar."}), 503
+
+    sched_status = schedule_manager.evaluate(load_config(ensure_id=False))
+    resp = Response(jpeg_bytes, mimetype="image/jpeg")
+    resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    resp.headers["X-Screen-Size"] = screen_size
+    resp.headers["X-Standby"] = "1" if sched_status.get("all_off") else "0"
+    resp.headers["X-Browser-Running"] = "1" if is_browser_running() else "0"
+    return resp
 
 
 def _resolve_git_upstream(branch: str) -> str:

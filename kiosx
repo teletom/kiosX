@@ -270,6 +270,50 @@ cmd_restart() {
     warn "Neustart ausgeloest – Browser braucht noch einen Moment (Log: kiosx logs browser)."
 }
 
+cmd_clear_cache() {
+    local full_reset="false"
+    if [[ "${1:-}" == "--full" ]]; then
+        full_reset="true"
+    fi
+    if command -v curl >/dev/null 2>&1 && curl -fsS --max-time 2 "http://127.0.0.1:${KIOSK_PORT}/api/info" >/dev/null 2>&1; then
+        local resp msg
+        resp="$(curl -fsS --max-time 20 -X POST "http://127.0.0.1:${KIOSK_PORT}/api/clear-cache" \
+            -H "Content-Type: application/json" \
+            -d "{\"full_reset\":${full_reset}}" 2>&1)" || {
+            err "API-Aufruf fehlgeschlagen: ${resp}"
+            exit 1
+        }
+        msg="$(jq -r '.message // "Browser-Cache geleert."' <<< "${resp}" 2>/dev/null || echo "Browser-Cache geleert.")"
+        ok "${msg}"
+        return 0
+    fi
+
+    # Direkter Fallback ohne Web-UI
+    run_as_kiosk touch "${PAUSE_FLAG}" >/dev/null 2>&1 || touch "${PAUSE_FLAG}"
+    kill_kiosk_browser
+    local pdir
+    for pdir in "${KIOSK_HOME}/snap/chromium/common/kiosx-profile" "${KIOSK_HOME}/.config/kiosx-chromium"; do
+        [[ -d "${pdir}" ]] || continue
+        if [[ "${full_reset}" == "true" ]]; then
+            find "${pdir}" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} + 2>/dev/null || true
+        else
+            rm -rf \
+                "${pdir}/Default/Cache" \
+                "${pdir}/Default/Code Cache" \
+                "${pdir}/Default/GPUCache" \
+                "${pdir}/Default/Service Worker/CacheStorage" \
+                "${pdir}/Default/Service Worker/ScriptCache" \
+                "${pdir}/GrShaderCache" \
+                "${pdir}/ShaderCache" \
+                "${pdir}/SingletonLock" \
+                "${pdir}/SingletonCookie" \
+                "${pdir}/SingletonSocket" 2>/dev/null || true
+        fi
+    done
+    run_as_kiosk rm -f "${PAUSE_FLAG}" >/dev/null 2>&1 || rm -f "${PAUSE_FLAG}" 2>/dev/null || true
+    ok "Browser-Cache geleert – Watchdog startet Chromium neu."
+}
+
 cmd_apply() {
     if [[ ! -x "${REPO_DIR}/kiosk-apply.sh" ]]; then
         err "Skript nicht gefunden: ${REPO_DIR}/kiosk-apply.sh"
@@ -687,6 +731,7 @@ ${C_BOLD}Befehle:${C_RESET}
   start                   Startet den Chromium Kiosk-Browser (und Web-UI bei Bedarf)
   stop                    Stoppt den Browser sauber (Hintergrundbild bleibt sichtbar)
   restart                 Startet den Chromium Kiosk-Browser neu (inkl. Start-Anzeige)
+  clear-cache [--full]    Leert Browser-Cache (mit --full komplettes Profil) & laedt neu
   apply                   Wendet /etc/kiosk/config.json sofort live an (xrandr/xinput/pactl)
   display <on|off|auto> [both|primary|secondary]
                           Schaltet Monitor(e) sofort ein, in Standby oder auf Zeitplan-Automatik
@@ -716,6 +761,7 @@ case "${COMMAND}" in
     start)               cmd_start ;;
     stop)                cmd_stop ;;
     restart|reload)      cmd_restart ;;
+    clear-cache)         cmd_clear_cache "${1:-}" ;;
     apply)               cmd_apply ;;
     display)             cmd_display "${1:-}" "${2:-both}" ;;
     mode)                cmd_mode "${1:-}" ;;

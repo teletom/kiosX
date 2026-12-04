@@ -47,7 +47,7 @@ Systemstart (Ubuntu Server minimized)
 ### Repository (`/opt/kiosX`)
 ```text
 /opt/kiosX/
-├── VERSION                    # Semantische Versionsnummer (aktuell 2.2.1)
+├── VERSION                    # Semantische Versionsnummer (aktuell 2.3.0)
 ├── install.sh                 # Idempotentes Installations- & Update-Skript
 ├── kiosx                      # SSH-faehiges CLI-Tool (verlinkt als /usr/local/bin/kiosx)
 ├── kiosk-watchdog.sh          # Chromium-Watchdog-Schleife (POSIX sh, Modus- & Pause-Flag-faehig)
@@ -280,6 +280,8 @@ Alle Hardware-Aufrufe laufen mit `LC_ALL=C`, `DISPLAY=:0`, `XAUTHORITY` und `XDG
 | `POST /test-audio` | Spielt Stereo-Testton ueber den aktiven Ausgang ab |
 | `POST /touch-test` | Oeffnet/schliesst das Touch-Test-Vollbildfenster (`{"action": "toggle"\|"start"\|"stop"}`) |
 | `POST /restart-browser` | Hebt eventuelle `kiosx stop`-Pause auf und beendet Chromium fuer sauberen Watchdog-Neustart |
+| `POST /api/clear-cache` | Stoppt Chromium kurz (Watchdog pausiert), leert Cache & Service-Worker-Cache (optional `{"full_reset": true}` fuer gesamtes Profil) und laedt neu |
+| `GET /api/screen-preview.jpg` | Erzeugt on-demand ein skaliertes JPEG-Bild vom laufenden X11-Display (`DISPLAY=:0`) via `ffmpeg x11grab` (Fallback: `scrot`) |
 | `POST /api/display-power` | Manuelles Ein-/Ausschalten oder Zeitplan-Automatik (`{"action": "on"\|"off"\|"auto", "target": "both"\|"primary"\|"secondary"}`) |
 | `POST /api/identify` | Blendet Kiosk-ID, IPs, QR-Code & Button „Web-UI oeffnen“ fuer N Sekunden (Standard 10 s) ein – ohne Browser-Neustart |
 | `POST /api/local-ui` | Oeffnet oder schliesst die Web-UI direkt am Kiosk-Bildschirm (`{"action": "open"\|"close"}`, inkl. „Zurueck zum Kiosk“-Button) |
@@ -308,6 +310,7 @@ kiosx status                    # Version, Kiosk-ID, IPs, mDNS, Display, Browser
 kiosx start                     # Startet Chromium Kiosk-Browser (hebt Pause auf, startet Web-UI bei Bedarf)
 kiosx stop                      # Stoppt Browser dauerhaft (Watchdog pausiert, Hintergrundbild sichtbar)
 kiosx restart                   # Startet Chromium sauber neu (inkl. Start-Anzeige /splash)
+kiosx clear-cache [--full]      # Browser-Cache (oder mit --full gesamtes Profil) leeren & neu laden
 kiosx apply                     # Wendet /etc/kiosk/config.json sofort live an (xrandr/feh/xinput/pactl)
 kiosx display off               # Monitor sofort in Standby (Touch aus, Audio stumm)
 kiosx display on                # Monitor sofort einschalten (stellt Aufloesung, Touch & Audio wieder her)

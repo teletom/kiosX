@@ -149,6 +149,7 @@ BASE_PACKAGES=(
     xinput
     unclutter
     feh
+    scrot
     pipewire
     wireplumber
     pipewire-pulse
