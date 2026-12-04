@@ -126,15 +126,25 @@ while true; do
         rm -f "${PROFILE_DIR}/SingletonLock" "${PROFILE_DIR}/SingletonCookie" "${PROFILE_DIR}/SingletonSocket" 2>/dev/null || true
     fi
 
-    # Absturz-Dialoge ("Seiten wiederherstellen") verhindern
+    # Absturz-Dialoge ("Seiten wiederherstellen") & Uebersetzer-Popup im Profil dauerhaft deaktivieren
     PREFS_FILE="${PROFILE_DIR}/Default/Preferences"
     if [ -f "${PREFS_FILE}" ]; then
         sed -i 's/"exited_cleanly":false/"exited_cleanly":true/g; s/"exit_type":"Crashed"/"exit_type":"Normal"/g' "${PREFS_FILE}" 2>/dev/null || true
+    fi
+    if command -v jq >/dev/null 2>&1; then
+        TMP_PREFS="${PREFS_FILE}.kiosx.tmp"
+        if [ -s "${PREFS_FILE}" ] && jq empty "${PREFS_FILE}" >/dev/null 2>&1; then
+            jq '.translate.enabled = false | .intl.accept_languages = "de-AT,de,en-US,en" | .profile.exit_type = "Normal" | .profile.exited_cleanly = true' "${PREFS_FILE}" > "${TMP_PREFS}" 2>/dev/null && mv "${TMP_PREFS}" "${PREFS_FILE}" || rm -f "${TMP_PREFS}"
+        else
+            printf '%s\n' '{"translate":{"enabled":false},"intl":{"accept_languages":"de-AT,de,en-US,en"},"profile":{"exit_type":"Normal","exited_cleanly":true}}' > "${PREFS_FILE}" 2>/dev/null || true
+        fi
     fi
 
     "${CHROME_BIN}" \
         --kiosk \
         --user-data-dir="${PROFILE_DIR}" \
+        --lang=de-AT \
+        --accept-lang=de-AT,de,en \
         --noerrdialogs \
         --disable-infobars \
         --disable-session-crashed-bubble \

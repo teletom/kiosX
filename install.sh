@@ -224,6 +224,35 @@ if command -v snap &>/dev/null && snap list chromium &>/dev/null; then
     snap connect chromium:audio-record :audio-record 2>/dev/null || true
 fi
 
+# Chromium Managed Enterprise Policy: Uebersetzer-Popup & Kiosk-Stoerfaktoren dauerhaft deaktivieren
+# (Modernes Chromium 130+ ignoriert --disable-translate, beachtet aber TranslateEnabled=false strikt!)
+install_chromium_policies() {
+    local policy_json
+    policy_json='{
+  "TranslateEnabled": false,
+  "AutofillAddressEnabled": false,
+  "AutofillCreditCardEnabled": false,
+  "PasswordManagerEnabled": false,
+  "BrowserSignin": 0,
+  "PromotionalTabsEnabled": false,
+  "DefaultNotificationsSetting": 2
+}'
+    local pdir
+    for pdir in /etc/chromium-browser/policies/managed /etc/chromium/policies/managed; do
+        mkdir -p "${pdir}"
+        printf '%s\n' "${policy_json}" > "${pdir}/kiosx-policy.json"
+        chmod 0644 "${pdir}/kiosx-policy.json"
+    done
+    if [[ -d /var/snap/chromium/current ]]; then
+        mkdir -p /var/snap/chromium/current/policies/managed
+        printf '%s\n' "${policy_json}" > /var/snap/chromium/current/policies/managed/kiosx-policy.json
+        chmod 0644 /var/snap/chromium/current/policies/managed/kiosx-policy.json
+    fi
+    ok "Chromium Managed Policy (TranslateEnabled=false) eingerichtet."
+}
+
+install_chromium_policies
+
 # 4. Gruppenmitgliedschaften und systemd-Linger fuer PipeWire/X11 einrichten
 log "Konfiguriere Gruppen fuer '${KIOSK_USER}'..."
 for grp in audio video input render tty; do
