@@ -789,6 +789,43 @@ EOF
 
 configure_netplan
 
+# 8b. WLAN-Stromspar-Fix fuer Dauerbetrieb (verhindert Realtek RTL8821CE/rtw88/rtw89/Intel Disconnect nach 2-3 Min)
+configure_wifi_stability() {
+    if [[ -d /etc/modprobe.d ]]; then
+        cat > /etc/modprobe.d/kiosx-wifi-powersave.conf <<'EOF'
+# kiosX WLAN-Dauerbetriebs-Fix (verhindert WLAN-Abbruch nach wenigen Minuten Leerlauf)
+# Realtek rtw88 (z. B. RTL8821CE in Mini-PCs)
+options rtw88_pci disable_aspm=y
+options rtw88_core disable_lps_deep=y
+# Realtek rtw89 (neuere Realtek-WLAN-Chips)
+options rtw89_pci disable_aspm_l1=y disable_aspm_l1ss=y
+options rtw89_core disable_ps_mode=y
+# Intel WLAN
+options iwlwifi power_save=0
+EOF
+        chmod 0644 /etc/modprobe.d/kiosx-wifi-powersave.conf
+    fi
+
+    local iw_bin
+    iw_bin="$(command -v iw 2>/dev/null || true)"
+    if [[ -n "${iw_bin}" && -d /etc/udev/rules.d ]]; then
+        cat > /etc/udev/rules.d/81-kiosx-wifi-powersave.rules <<EOF
+ACTION=="add", SUBSYSTEM=="net", KERNEL=="wl*", RUN+="${iw_bin} dev \$name set power_save off"
+EOF
+        chmod 0644 /etc/udev/rules.d/81-kiosx-wifi-powersave.rules
+        # Sofort fuer alle aktiven WLAN-Adapter anwenden (wirkt sofort bis zum naechsten Reboot)
+        local net_dir iface
+        for net_dir in /sys/class/net/*; do
+            [[ -d "${net_dir}/wireless" || -d "${net_dir}/phy80211" ]] || continue
+            iface="$(basename "${net_dir}")"
+            "${iw_bin}" dev "${iface}" set power_save off >/dev/null 2>&1 || true
+        done
+    fi
+    ok "WLAN-Dauerbetriebs-Fix (modprobe.d + power_save off) eingerichtet."
+}
+
+configure_wifi_stability
+
 # Bekannte WLAN-Profile aus Netplan & wifi.conf fuer Web-UI-Auswahl synchronisieren (Passwoerter bleiben 0600 root-only)
 if [[ -x "${REPO_DIR}/scripts/network-ctl.sh" ]]; then
     bash "${REPO_DIR}/scripts/network-ctl.sh" --sync-info || warn "WLAN-Profil-Synchronisierung meldete eine Warnung."

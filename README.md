@@ -47,7 +47,7 @@ Systemstart (Ubuntu Server minimized)
 ### Repository (`/opt/kiosX`)
 ```text
 /opt/kiosX/
-├── VERSION                    # Semantische Versionsnummer (aktuell 2.5.0)
+├── VERSION                    # Semantische Versionsnummer (aktuell 2.5.1)
 ├── install.sh                 # Idempotentes Installations- & Update-Skript
 ├── kiosx                      # SSH-faehiges CLI-Tool (verlinkt als /usr/local/bin/kiosx)
 ├── kiosk-watchdog.sh          # Chromium-Watchdog-Schleife (POSIX sh, Modus- & Pause-Flag-faehig)
@@ -80,6 +80,8 @@ Systemstart (Ubuntu Server minimized)
 | `/etc/kiosk/.flask_secret` | `<user>:<user>` `0600` | Persistenter Session-Schluessel fuer LAN-PIN-Anmeldungen |
 | `/etc/kiosk/netplan-backup-*` | `root:root` `0700` | Automatische Backups vor Netplan-Aenderungen |
 | `/etc/netplan/50-kiosx-network.yaml` | `root:root` `0600` | Hardware-unabhaengige Ethernet- & WLAN-Konfiguration |
+| `/etc/modprobe.d/kiosx-wifi-powersave.conf` | `root:root` `0644` | Deaktiviert WLAN-ASPM/Deep-LPS (`rtw88`/`rtw89`/`iwlwifi`) gegen 3-Min-Disconnects |
+| `/etc/udev/rules.d/81-kiosx-wifi-powersave.rules` | `root:root` `0644` | Schaltet 802.11 `power_save off` beim Boot fuer alle `wl*`-Adapter |
 | `/etc/systemd/system/kiosk-ui.service` | `root:root` `0644` | systemd-Unit fuer `app.py` (Port `8080`) |
 | `/etc/systemd/system/getty@tty1.service.d/autologin.conf` | `root:root` `0644` | Autologin des Kiosk-Benutzers auf `tty1` |
 | `/etc/sudoers.d/kiosx-updater` | `root:root` `0440` | Minimalrechte fuer Web-UI-Updates, Jukebox-Installer, Reboot & Shutdown (`visudo`-geprueft) |

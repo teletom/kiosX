@@ -19,7 +19,8 @@ Diese Datei wird von Antigravity beim Oeffnen des Workspaces `/opt/kiosX` automa
   - **Niemals** am Entwicklungsrechner echte destruktive Aktionen ausfuehren (kein echtes `reboot`/`poweroff`, kein echtes `prepare-clone` ohne `--dry-run`, keine echte Hostname-/Tailscale-Aenderung, kein `pkill -f` auf eigene Shell-Befehle).
 
 ## 2. Zielumgebung & Bekannte Plattform-Stolperfallen
-- **System:** Ubuntu Server (minimized, 26.04 LTS) auf Mini-PCs (`infobox`, `infobox2`, `bibliothek`, …), unprivilegierter Kiosk-Benutzer `infobox`, X11 + Openbox + PipeWire + Avahi + Tailscale.
+- **System:** Ubuntu Server (minimized, 26.04 LTS) auf Mini-PCs (`infobox`, `infobox2`, `bibliothek`, …) mit Realtek `RTL8821CE` (`rtw88_8821ce`), unprivilegierter Kiosk-Benutzer `infobox`, X11 + Openbox + PipeWire + Avahi + Tailscale.
+- **WLAN-Dauerbetrieb (`RTL8821CE`):** `install.sh` deaktiviert PCIe-ASPM & Deep-LPS via `/etc/modprobe.d/kiosx-wifi-powersave.conf` (`rtw88_pci disable_aspm=y`, `rtw88_core disable_lps_deep=y`) sowie `iw set power_save off` (udev), da der Chip sonst nach 2–3 Min Leerlauf offline geht.
 - **POSIX `/bin/sh` Pflicht:** `~/.config/openbox/autostart` und `kiosk-watchdog.sh` werden von `openbox-autostart` mit `/bin/sh` (`dash`) ausgefuehrt → **keine Bashismen** (`[[ ... ]]`, Arrays, `local` vermeiden).
 - **Snap-Chromium-Confinement:**
   - Alle Profilverzeichnisse liegen unter `~/snap/chromium/common/kiosx-*` (nicht in Dot-Ordnern wie `~/.config/...`).
