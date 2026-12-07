@@ -296,7 +296,7 @@ chmod 0755 "${REPO_DIR}/install.sh" "${REPO_DIR}/kiosk-apply.sh" "${REPO_DIR}/ki
 if [[ -f "${REPO_DIR}/apps/jukebox-install.sh" ]]; then
     chmod 0755 "${REPO_DIR}/apps/jukebox-install.sh"
 fi
-for helper in "${REPO_DIR}/scripts/set-hostname.sh" "${REPO_DIR}/scripts/prepare-clone.sh" "${REPO_DIR}/scripts/tailscale-ctl.sh"; do
+for helper in "${REPO_DIR}/scripts/set-hostname.sh" "${REPO_DIR}/scripts/prepare-clone.sh" "${REPO_DIR}/scripts/tailscale-ctl.sh" "${REPO_DIR}/scripts/network-ctl.sh"; do
     if [[ -f "${helper}" ]]; then
         chmod 0755 "${helper}"
     fi
@@ -307,17 +307,17 @@ fi
 ln -sfn "${REPO_DIR}/kiosx" /usr/local/bin/kiosx
 ok "CLI-Befehl 'kiosx' unter /usr/local/bin/kiosx verknuepft."
 
-# Minimal-Rechte fuer Web-UI-Updates, App-Installer, Hostname, Tailscale & System-Steuerung (nur genau definierte Befehle, kein generelles sudo)
+# Minimal-Rechte fuer Web-UI-Updates, App-Installer, Hostname, Tailscale, Netzwerk & System-Steuerung (nur genau definierte Befehle, kein generelles sudo)
 if [[ -d /etc/sudoers.d ]]; then
     SUDOERS_TMP="$(mktemp)"
     cat > "${SUDOERS_TMP}" <<EOF
-# kiosX Web-UI Update-, App-, Hostname-, Tailscale- & Power-Berechtigungen (automatisch erstellt von install.sh)
-${KIOSK_USER} ALL=(root) NOPASSWD: /usr/bin/systemctl restart ${SERVICE_NAME}, /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/bash ${REPO_DIR}/install.sh --skip-netplan, /usr/bin/bash ${REPO_DIR}/apps/jukebox-install.sh, /usr/bin/bash ${REPO_DIR}/scripts/set-hostname.sh, /usr/bin/bash ${REPO_DIR}/scripts/tailscale-ctl.sh
+# kiosX Web-UI Update-, App-, Hostname-, Tailscale-, Netzwerk- & Power-Berechtigungen (automatisch erstellt von install.sh)
+${KIOSK_USER} ALL=(root) NOPASSWD: /usr/bin/systemctl restart ${SERVICE_NAME}, /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/bash ${REPO_DIR}/install.sh --skip-netplan, /usr/bin/bash ${REPO_DIR}/apps/jukebox-install.sh, /usr/bin/bash ${REPO_DIR}/scripts/set-hostname.sh, /usr/bin/bash ${REPO_DIR}/scripts/tailscale-ctl.sh, /usr/bin/bash ${REPO_DIR}/scripts/network-ctl.sh
 EOF
     chmod 0440 "${SUDOERS_TMP}"
     if ! command -v visudo &>/dev/null || visudo -cf "${SUDOERS_TMP}" >/dev/null 2>&1; then
         install -m 0440 -o root -g root "${SUDOERS_TMP}" /etc/sudoers.d/kiosx-updater
-        ok "Update-, App-, Hostname-, Tailscale- & Power-Berechtigungen unter /etc/sudoers.d/kiosx-updater eingerichtet."
+        ok "Update-, App-, Hostname-, Tailscale-, Netzwerk- & Power-Berechtigungen unter /etc/sudoers.d/kiosx-updater eingerichtet."
     else
         warn "visudo-Pruefung fehlgeschlagen – /etc/sudoers.d/kiosx-updater wurde nicht geschrieben."
     fi
@@ -788,6 +788,11 @@ EOF
 }
 
 configure_netplan
+
+# Bekannte WLAN-Profile aus Netplan & wifi.conf fuer Web-UI-Auswahl synchronisieren (Passwoerter bleiben 0600 root-only)
+if [[ -x "${REPO_DIR}/scripts/network-ctl.sh" ]]; then
+    bash "${REPO_DIR}/scripts/network-ctl.sh" --sync-info || warn "WLAN-Profil-Synchronisierung meldete eine Warnung."
+fi
 
 # 9. Autologin auf tty1 einrichten
 log "Konfiguriere Autologin auf tty1 fuer '${KIOSK_USER}'..."

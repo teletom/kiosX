@@ -60,6 +60,11 @@ PENDING_HOSTNAME_PATH = CONFIG_PATH.parent / ".pending-hostname"
 TAILSCALE_CTL_SCRIPT = REPO_DIR / "scripts" / "tailscale-ctl.sh"
 PENDING_TAILSCALE_PATH = CONFIG_PATH.parent / ".pending-tailscale"
 TAILSCALE_LOGIN_LOG = Path("/tmp/kiosx-tailscale-login.log")
+NETWORK_CTL_SCRIPT = REPO_DIR / "scripts" / "network-ctl.sh"
+PENDING_NETWORK_PATH = CONFIG_PATH.parent / ".pending-network"
+NETWORK_STATE_PATH = CONFIG_PATH.parent / "network-state.json"
+WIFI_SCAN_PATH = Path("/tmp/kiosx-wifi-scan.json")
+WIFI_CONF_PATH = REPO_DIR / "wifi.conf"
 SECRET_KEY_PATH = CONFIG_PATH.parent / ".flask_secret"
 LISTEN_HOST = os.environ.get("KIOSX_HOST", "0.0.0.0")
 LISTEN_PORT = int(os.environ.get("KIOSX_PORT", "8080"))
@@ -71,6 +76,7 @@ TAILSCALE_V6 = ipaddress.ip_network("fd7a:115c:a1e0::/48")
 
 _UPDATE_LOCK = threading.Lock()
 _TAILSCALE_LOCK = threading.Lock()
+_NETWORK_LOCK = threading.Lock()
 _PREVIEW_LOCK = threading.Lock()
 _PREVIEW_CACHE: dict[str, Any] = {"ts": 0.0, "max_dim": 0, "data": b"", "size": ""}
 _IDENTIFY_LOCK = threading.Lock()
@@ -3603,6 +3609,7 @@ def index():
     jukebox_status = jukebox_manager.get_status(config)
     tailscale_status = get_tailscale_status()
     video_state = video_manager.get_state(config)
+    network_config = get_network_config_summary()
     return render_template(
         "index.html",
         config=config,
@@ -3610,6 +3617,7 @@ def index():
         jukebox_status=jukebox_status,
         tailscale_status=tailscale_status,
         video_state=video_state,
+        network_config=network_config,
         schedule_presets=SCHEDULE_PRESETS,
         lan_session_active=(not is_trusted_client(request.remote_addr) and bool(session.get("lan_authed"))),
     )
@@ -4764,6 +4772,180 @@ def api_tailscale_action():
         )
     finally:
         _TAILSCALE_LOCK.release()
+
+
+def get_network_config_summary() -> dict[str, Any]:
+    """Liest bekannte WLAN-SSIDs (ohne Passwoerter!) und den aktiven Verbindungsmodus."""
+    mode = "auto"
+    selected_ssid = ""
+    ssids: list[str] = []
+
+    if NETWORK_STATE_PATH.is_file():
+        try:
+            data = json.loads(NETWORK_STATE_PATH.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                if data.get("mode") in ("auto", "ethernet", "wifi"):
+                    mode = str(data["mode"])
+                selected_ssid = str(data.get("selected_ssid") or "")
+                for s in data.get("ssids") or []:
+                    s_clean = str(s or "").strip()
+                    if s_clean and s_clean not in ssids:
+                        ssids.append(s_clean)
+        except Exception:
+            pass
+
+    # Fallback / Ergaenzung aus wifi.conf (nur SSID-Namen, niemals Passwoerter!)
+    if WIFI_CONF_PATH.is_file():
+        try:
+            for line in WIFI_CONF_PATH.read_text(encoding="utf-8", errors="ignore").splitlines():
+                s = line.strip()
+                if not s or s.startswith("#") or "=" not in s:
+                    continue
+                ssid = s.split("=", 1)[0].strip()
+                if ssid and ssid not in ssids:
+                    ssids.append(ssid)
+        except OSError:
+            pass
+
+    live = get_network_status()
+    return {
+        "mode": mode,
+        "selected_ssid": selected_ssid,
+        "ssids": ssids,
+        "live": live,
+        "has_wifi": len(live.get("wifi") or []) > 0,
+        "has_ethernet": len(live.get("ethernet") or []) > 0,
+    }
+
+
+@app.route("/api/network/config", methods=["GET"])
+def api_network_config():
+    return jsonify({"ok": True, "network": get_network_config_summary()})
+
+
+@app.route("/api/network/action", methods=["POST"])
+def api_network_action():
+    """Steuert Netzwerk-Auswahl & WLAN-Profile ueber scripts/network-ctl.sh ohne Wildcards."""
+    payload = request.get_json(silent=True) or {}
+    action = str(payload.get("action") or "").strip().lower()
+    if action not in ("select", "add-wifi", "delete-wifi", "scan", "sync-info"):
+        return jsonify({"ok": False, "message": "Ungueltige Netzwerk-Aktion."}), 400
+
+    req_obj: dict[str, Any] = {"action": action}
+    if action == "select":
+        mode = str(payload.get("mode") or "auto").strip().lower()
+        ssid = str(payload.get("ssid") or "").strip()
+        if mode not in ("auto", "ethernet", "wifi"):
+            return jsonify({"ok": False, "message": "Ungueltiger Modus (erlaubt: auto, ethernet, wifi)."}), 400
+        if mode == "wifi" and not ssid:
+            return jsonify({"ok": False, "message": "Bitte ein WLAN auswaehlen."}), 400
+        req_obj.update({"mode": mode, "ssid": ssid})
+    elif action == "add-wifi":
+        ssid = str(payload.get("ssid") or "").strip()
+        password = str(payload.get("password") or "")
+        connect_now = bool(payload.get("connect_now", True))
+        if not ssid or len(ssid) > 64 or any(c in ssid for c in ("\n", "\r", "\x00")):
+            return jsonify({"ok": False, "message": "Bitte eine gueltige WLAN-SSID eingeben (max. 64 Zeichen)."}), 400
+        if password and (len(password) < 8 or len(password) > 128 or any(c in password for c in ("\n", "\r", "\x00"))):
+            return jsonify({"ok": False, "message": "WPA-Passwort muss 8 bis 128 Zeichen lang sein (oder leer fuer offenes WLAN)."}), 400
+        req_obj.update({"ssid": ssid, "password": password, "connect_now": connect_now})
+    elif action == "delete-wifi":
+        ssid = str(payload.get("ssid") or "").strip()
+        if not ssid:
+            return jsonify({"ok": False, "message": "Bitte eine SSID zum Entfernen angeben."}), 400
+        req_obj["ssid"] = ssid
+
+    if not NETWORK_CTL_SCRIPT.is_file():
+        return jsonify({"ok": False, "message": f"Hilfsskript nicht gefunden: {NETWORK_CTL_SCRIPT}"}), 500
+
+    if not _NETWORK_LOCK.acquire(blocking=False):
+        return jsonify({"ok": False, "message": "Eine Netzwerkaenderung laeuft bereits – bitte kurz warten."}), 409
+
+    try:
+        if os.geteuid() != 0:
+            chk = subprocess.run(
+                ["sudo", "-n", "-l", "/usr/bin/bash", str(NETWORK_CTL_SCRIPT)],
+                capture_output=True,
+                text=True,
+                timeout=4,
+                check=False,
+            )
+            if chk.returncode != 0:
+                return (
+                    jsonify(
+                        {
+                            "ok": False,
+                            "message": "Fehlende sudoers-Berechtigung fuer network-ctl.sh – bitte einmal 'sudo bash /opt/kiosX/install.sh --skip-netplan' ausfuehren.",
+                        }
+                    ),
+                    403,
+                )
+            cmd = ["sudo", "-n", "/usr/bin/bash", str(NETWORK_CTL_SCRIPT)]
+        else:
+            cmd = ["/usr/bin/bash", str(NETWORK_CTL_SCRIPT)]
+
+        try:
+            PENDING_NETWORK_PATH.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(str(PENDING_NETWORK_PATH), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(req_obj, fh)
+                fh.write("\n")
+        except OSError as exc:
+            return jsonify({"ok": False, "message": f"Konnte Netzwerk-Auftrag nicht schreiben: {exc}"}), 500
+
+        try:
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=45, check=False)
+        except subprocess.TimeoutExpired:
+            PENDING_NETWORK_PATH.unlink(missing_ok=True)
+            return jsonify({"ok": False, "message": "Zeitueberschreitung bei der Netzwerkaenderung."}), 504
+        except OSError as exc:
+            PENDING_NETWORK_PATH.unlink(missing_ok=True)
+            return jsonify({"ok": False, "message": f"Fehler bei der Netzwerkaenderung: {exc}"}), 500
+        finally:
+            PENDING_NETWORK_PATH.unlink(missing_ok=True)
+
+        if res.returncode != 0:
+            err_out = (res.stderr or res.stdout).strip() or f"Exit-Code {res.returncode}"
+            return jsonify({"ok": False, "message": err_out, "network": get_network_config_summary()}), 500
+
+        if action == "scan":
+            scan_data: dict[str, Any] = {"ok": False, "networks": [], "error": "Kein Scan-Ergebnis."}
+            if WIFI_SCAN_PATH.is_file():
+                try:
+                    scan_data = json.loads(WIFI_SCAN_PATH.read_text(encoding="utf-8"))
+                except Exception:
+                    pass
+            return jsonify(
+                {
+                    "ok": bool(scan_data.get("ok", True)),
+                    "networks": scan_data.get("networks") or [],
+                    "message": scan_data.get("error") or f"{len(scan_data.get('networks') or [])} WLAN(s) in Reichweite gefunden.",
+                    "network": get_network_config_summary(),
+                }
+            )
+
+        if action == "select":
+            mode = req_obj["mode"]
+            ssid = req_obj.get("ssid", "")
+            msg = (
+                "Verbindung auf 'Nur Ethernet (LAN)' umgestellt."
+                if mode == "ethernet"
+                else (f"Verbindung auf WLAN '{ssid}' umgestellt." if mode == "wifi" else "Verbindung auf 'Automatisch (Ethernet + alle WLANs)' umgestellt.")
+            )
+        elif action == "add-wifi":
+            msg = (
+                f"WLAN '{req_obj['ssid']}' gespeichert und aktiviert."
+                if req_obj.get("connect_now")
+                else f"WLAN '{req_obj['ssid']}' gespeichert."
+            )
+        elif action == "delete-wifi":
+            msg = f"WLAN '{req_obj['ssid']}' wurde entfernt."
+        else:
+            msg = "Netzwerk-Profile synchronisiert."
+
+        return jsonify({"ok": True, "message": msg, "network": get_network_config_summary()})
+    finally:
+        _NETWORK_LOCK.release()
 
 
 @app.route("/api/system-power", methods=["POST"])
