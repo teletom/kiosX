@@ -47,7 +47,7 @@ Systemstart (Ubuntu Server minimized)
 ### Repository (`/opt/kiosX`)
 ```text
 /opt/kiosX/
-├── VERSION                    # Semantische Versionsnummer (aktuell 2.3.2)
+├── VERSION                    # Semantische Versionsnummer (aktuell 2.3.3)
 ├── install.sh                 # Idempotentes Installations- & Update-Skript
 ├── kiosx                      # SSH-faehiges CLI-Tool (verlinkt als /usr/local/bin/kiosx)
 ├── kiosk-watchdog.sh          # Chromium-Watchdog-Schleife (POSIX sh, Modus- & Pause-Flag-faehig)
@@ -88,6 +88,7 @@ Systemstart (Ubuntu Server minimized)
 | `/usr/local/bin/kiosx` | Symlink | Globales CLI → `/opt/kiosX/kiosx` |
 | `~/.bash_profile` & `~/.xinitrc` | `<user>:<user>` | Automatischer `startx`-Start ausschliesslich auf `/dev/tty1` |
 | `~/.config/openbox/autostart` | `<user>:<user>` `0755` | POSIX-`sh`-Autostart fuer Openbox |
+| `~/.config/openbox/rc.xml` | `<user>:<user>` `0644` | Openbox-Konfiguration inkl. globaler Admin-Shortcuts (`Strg+Alt+K/I/R`) |
 | `~/.git-credentials` | `<user>:<user>` `0600` | Gespeichertes Read-Only GitHub PAT fuer Web-UI-Updates |
 | `/run/user/<UID>/kiosx-browser.paused` | `<user>:<user>` | Laufzeit-Pause-Flag fuer `kiosx stop` (nach Reboot automatisch weg) |
 | `/run/user/<UID>/kiosx-watchdog.pid` | `<user>:<user>` | PID-Lockfile gegen doppelte Watchdog-Instanzen |
@@ -246,8 +247,12 @@ sudo reboot
   - Live-Status im Web-UI zeigt Installationszustand, Prozess-Status, PID, Laufzeit, geladene Songs/Kategorien & verbundene Clients (`/api/health`), Git-Commit, Direkt-Links (`:8000/`, `:8000/admin`, `:8000/guest`) sowie die letzten 40 Zeilen aus `jukebox.log` inkl. **Live-Follow**-Schalter.
   - **Automatisches Modus-Management:** Beim Wechsel `website` → `jukebox` wird Party-Jukebox gestartet und Chromium automatisch auf `http://127.0.0.1:8000/` neu geladen. Beim Wechsel `jukebox` → `website` wird Party-Jukebox automatisch sauber gestoppt (`jukebox stop`), um RAM/CPU zu sparen, und Chromium laedt sofort wieder die gespeicherte Website-URL.
 
-### Lokale Kiosk-Bedienung & Touch-Tastatur (`?local_ui=1`)
+### Lokale Kiosk-Bedienung, Tastatur-Shortcuts & Touch-Tastatur (`?local_ui=1`)
 - Ueber die Admin-Touch-Geste (`4× Oben-Links → 4× Oben-Rechts`) oeffnet sich das 10-Sekunden-Info-Overlay mit Button **„Web-UI oeffnen“** (`POST /api/local-ui`).
+- **Globale Openbox-Tastatur-Shortcuts** (funktionieren mit angeschlossener Tastatur auch ohne Touch ueber Vollbild-Chromium):
+  - **`Strg + Alt + K`** → Lokale Web-GUI direkt am Kiosk-Display oeffnen / schliessen (`kiosx gui toggle`)
+  - **`Strg + Alt + I`** → Info-Overlay (Kiosk-ID, IP, mDNS, Tailscale & QR-Code) fuer 15 s einblenden (`kiosx identify 15`)
+  - **`Strg + Alt + R`** → Kiosk-Browser sauber neu starten (`kiosx restart`)
 - Die lokale Web-UI laeuft in einem separaten Vollbild-Fenster ueber dem unberuehrten Kiosk-Browser und zeigt oben im Header:
   - **„← Zurueck zum Kiosk“** (schliesst die lokale Web-UI sofort wieder),
   - **`⌨ Tastatur`** (schaltet die eingebaute **QWERTZ-Touch-Tastatur** inkl. `https://`, Umlauten und Zahlen/URL-Symbolen ein/aus; klappt bei Fokus auf Text-/URL-/Passwort-/Zahlenfelder automatisch auf).
@@ -324,6 +329,7 @@ kiosx hostname [neuer-name]     # Rechnernamen anzeigen oder sauber aendern (ink
 kiosx prepare-clone [--dry-run] [--reset-hardware] [--poweroff]
                                 # Bereitet Referenzgeraet fuer Image-Klonen vor (Clonezilla/dd)
 kiosx id                        # 4-stellige Kiosk-ID & Verbindungs-URLs anzeigen
+kiosx gui [open|close|toggle]   # Lokale Web-GUI direkt am Kiosk-Bildschirm oeffnen/schliessen (Alias: admin)
 kiosx identify [sekunden]       # Kiosk-ID & Infos fuer 10s am Display einblenden (ohne Neustart)
 kiosx version                   # Installierte kiosX-Version, Git-Commit & Branch anzeigen
 kiosx ui start|stop|restart|status

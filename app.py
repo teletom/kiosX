@@ -2363,6 +2363,23 @@ def get_local_ui_pid_file() -> Path:
     return get_runtime_dir() / "kiosx-local-ui.pid"
 
 
+def is_local_ui_running() -> bool:
+    """Prueft, ob das lokale Web-UI-Vollbildfenster aktuell geoeffnet ist."""
+    pid_file = get_local_ui_pid_file()
+    if pid_file.is_file():
+        try:
+            pid = int(pid_file.read_text(encoding="utf-8").strip())
+            if is_pid_alive(pid):
+                return True
+        except (OSError, ValueError):
+            pass
+    try:
+        res = run_cmd(["pgrep", "-f", "kiosx-local-ui"], timeout=3)
+        return res.returncode == 0
+    except OSError:
+        return False
+
+
 def _get_isolated_profile_dir(chrome_bin: str, folder_name: str) -> Path:
     real_bin = os.path.realpath(chrome_bin)
     is_snap = "/snap/" in chrome_bin or "/snap/" in real_bin or real_bin.endswith("/snap")
@@ -3572,9 +3589,16 @@ def api_identify():
 
 @app.route("/api/local-ui", methods=["POST"])
 def api_local_ui():
-    """Oeffnet oder schliesst die lokale Web-UI direkt am Kiosk-Bildschirm."""
+    """Oeffnet, schliesst oder wechselt (toggle) die lokale Web-UI direkt am Kiosk-Bildschirm."""
     payload = request.get_json(silent=True) or {}
     action = str(payload.get("action", "open")).strip().lower()
+
+    if action == "toggle":
+        if is_local_ui_running():
+            stop_local_ui()
+            return jsonify({"ok": True, "active": False, "message": "Lokale Web-UI wurde geschlossen."})
+        ok, msg = start_local_ui()
+        return jsonify({"ok": ok, "active": ok, "message": msg}), (200 if ok else 500)
 
     if action in ("close", "stop"):
         stop_local_ui()

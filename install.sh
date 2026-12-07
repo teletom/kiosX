@@ -857,6 +857,78 @@ EOF
 chown -R "${KIOSK_USER}:${KIOSK_USER}" "${OPENBOX_DIR}"
 chmod 0755 "${OPENBOX_DIR}/autostart"
 
+# 11b. Openbox globale Tastatur-Shortcuts (Strg+Alt+K / Strg+Alt+I / Strg+Alt+R) einrichten
+configure_openbox_shortcuts() {
+    local rc_file="${OPENBOX_DIR}/rc.xml"
+    if [[ ! -f "${rc_file}" && -f /etc/xdg/openbox/rc.xml ]]; then
+        cp /etc/xdg/openbox/rc.xml "${rc_file}"
+    fi
+    if [[ ! -f "${rc_file}" ]]; then
+        warn "Keine Openbox rc.xml gefunden – Tastatur-Shortcuts uebersprungen."
+        return 0
+    fi
+
+    if python3 - "${rc_file}" <<'PYOB'
+import re, sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+rc_path = Path(sys.argv[1])
+content = rc_path.read_text(encoding="utf-8")
+
+# Bestehenden kiosX-Block entfernen (idempotent)
+content = re.sub(
+    r"\n?[ \t]*<!-- >>> kiosX shortcuts >>> -->.*?<!-- <<< kiosX shortcuts <<< -->[ \t]*\n?",
+    "\n",
+    content,
+    flags=re.S,
+)
+
+block = """
+    <!-- >>> kiosX shortcuts >>> -->
+    <keybind key="C-A-k">
+      <action name="Execute">
+        <command>/usr/local/bin/kiosx gui toggle</command>
+      </action>
+    </keybind>
+    <keybind key="C-A-i">
+      <action name="Execute">
+        <command>/usr/local/bin/kiosx identify 15</command>
+      </action>
+    </keybind>
+    <keybind key="C-A-r">
+      <action name="Execute">
+        <command>/usr/local/bin/kiosx restart</command>
+      </action>
+    </keybind>
+    <!-- <<< kiosX shortcuts <<< -->
+"""
+
+if "</keyboard>" not in content:
+    sys.stderr.write("Kein </keyboard>-Tag in rc.xml gefunden.\n")
+    sys.exit(1)
+
+updated = content.replace("</keyboard>", block + "  </keyboard>", 1)
+# XML vor dem Schreiben strikt validieren
+ET.fromstring(updated)
+
+tmp_path = rc_path.with_suffix(".xml.kiosx.tmp")
+tmp_path.write_text(updated, encoding="utf-8")
+tmp_path.replace(rc_path)
+PYOB
+    then
+        chown "${KIOSK_USER}:${KIOSK_USER}" "${rc_file}"
+        chmod 0644 "${rc_file}"
+        ok "Openbox-Shortcuts eingerichtet: Strg+Alt+K (Web-GUI), Strg+Alt+I (Info-Overlay), Strg+Alt+R (Browser-Neustart)."
+        # Laufendes Openbox live neu laden, falls X11 aktiv ist
+        runuser -u "${KIOSK_USER}" -- env DISPLAY=:0 XAUTHORITY="${KIOSK_HOME}/.Xauthority" openbox --reconfigure >/dev/null 2>&1 || true
+    else
+        warn "Openbox rc.xml konnte nicht aktualisiert werden (unveraendert belassen)."
+    fi
+}
+
+configure_openbox_shortcuts
+
 # 12. systemd-Service fuer Flask Web-UI registrieren
 log "Registriere systemd-Service ${SERVICE_NAME} (Port ${KIOSK_PORT})..."
 cat > "${SERVICE_FILE}" <<EOF

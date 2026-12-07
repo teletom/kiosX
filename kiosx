@@ -682,6 +682,34 @@ cmd_identify() {
     exit 1
 }
 
+cmd_gui() {
+    local action="${1:-open}"
+    case "${action}" in
+        open|start|close|stop|toggle) ;;
+        *)
+            err "Verwendung: kiosx gui [open|close|toggle] (Standard: open)"
+            exit 1
+            ;;
+    esac
+
+    if command -v curl >/dev/null 2>&1 && curl -fsS --max-time 2 "http://127.0.0.1:${KIOSK_PORT}/api/info" >/dev/null 2>&1; then
+        local resp
+        resp="$(curl -fsS --max-time 10 -X POST "http://127.0.0.1:${KIOSK_PORT}/api/local-ui" \
+            -H "Content-Type: application/json" \
+            -d "{\"action\":\"${action}\"}" 2>&1)" || {
+            err "API-Aufruf fehlgeschlagen: ${resp}"
+            exit 1
+        }
+        local msg
+        msg="$(jq -r '.message // "Web-GUI umgeschaltet."' <<< "${resp}" 2>/dev/null || echo "Web-GUI umgeschaltet.")"
+        ok "${msg}"
+        return 0
+    fi
+
+    err "Web-UI Dienst (${SERVICE_NAME}) ist nicht erreichbar."
+    exit 1
+}
+
 cmd_hostname() {
     local new_host="${1:-}"
     if [[ -z "${new_host}" ]]; then
@@ -740,6 +768,7 @@ ${C_BOLD}Befehle:${C_RESET}
   hostname [neuer-name]   Zeigt oder aendert den System-Hostnamen (inkl. /etc/hosts & mDNS)
   prepare-clone [opt]     Bereitet Geraet fuer Image-Klonen vor (--dry-run|--reset-hardware|--poweroff)
   id                      Zeigt 4-stellige Kiosk-ID und Verbindungs-URLs
+  gui [open|close|toggle] Oeffnet/schliesst die Web-GUI direkt am Kiosk-Bildschirm (Strg+Alt+K)
   identify [sekunden]     Blendet Kiosk-ID & Infos am Display ein (Standard: 10s, ohne Neustart)
   version                 Zeigt installierte kiosX-Version und Git-Commit
   ui <start|stop|restart|status>
@@ -769,6 +798,7 @@ case "${COMMAND}" in
     hostname)            cmd_hostname "${1:-}" ;;
     prepare-clone)       cmd_prepare_clone "$@" ;;
     id)                  cmd_id ;;
+    gui|admin|local-ui)  cmd_gui "${1:-open}" ;;
     identify)            cmd_identify "${1:-10}" ;;
     version|-v|--version) cmd_version ;;
     ui)                  cmd_ui "${1:-status}" ;;
