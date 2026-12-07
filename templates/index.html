@@ -845,6 +845,11 @@
           <span class="dot {{ 'ok' if hardware.audio.available else 'warn' }}"></span>
           Audio: {{ hardware.audio.cards|length }} Karte(n)
         </span>
+        {% set net = hardware.system.network %}
+        <span class="badge" id="badge-net" title="Netzwerk- &amp; WLAN-Status">
+          <span class="dot {{ 'ok' if net.online else 'err' }}"></span>
+          {{ net.summary }}
+        </span>
         <button type="button" id="btn-close-local-ui" hidden title="Lokale Web-UI schliessen und zum Kiosk zurueckkehren">
           &larr; Zur&uuml;ck zum Kiosk
         </button>
@@ -1486,6 +1491,30 @@
               {% endif %}
             </div>
 
+            {% set net = hardware.system.network %}
+            <div class="net-strip" id="wifi-status-strip">
+              <span><strong>Netzwerk:</strong> <code id="net-summary-val">{{ net.summary }}</code></span>
+              {% for w in net.wifi %}
+              <span>
+                <strong>WLAN ({{ w.iface }}):</strong>
+                <code>
+                  {% if w.connected %}
+                    {{ w.ssid or 'Verbunden' }} &middot; {{ w.ip }}{% if w.signal_dbm is not none %} &middot; {{ w.signal_dbm }} dBm{% endif %}
+                  {% else %}
+                    Getrennt ({{ w.state }})
+                  {% endif %}
+                </code>
+              </span>
+              {% endfor %}
+              {% for e in net.ethernet %}
+              <span>
+                <strong>Ethernet ({{ e.iface }}):</strong>
+                <code>{{ e.ip if e.connected else ('Kein Kabel (' ~ e.state ~ ')') }}</code>
+              </span>
+              {% endfor %}
+              <span><strong>Gateway:</strong> <code>{{ net.gateway or 'Kein Gateway!' }}</code></span>
+            </div>
+
             <label for="system-hostname">
               Rechnername (Hostname &ndash; f&uuml;r Netzwerk, mDNS &amp; geklonte Ger&auml;te)
               <div class="inline-input-group">
@@ -1580,6 +1609,8 @@
             <span class="summary-meta" id="meta-tailscale">
               {% if tailscale_status.connected %}
                 Verbunden &middot; {{ tailscale_status.ip }}
+              {% elif tailscale_status.offline_warning %}
+                Offline (nicht erreichbar) &middot; {{ tailscale_status.ip }}
               {% elif not tailscale_status.installed %}
                 Nicht installiert
               {% else %}
@@ -1593,7 +1624,7 @@
                 <span class="badge" id="ts-state-badge">
                   <span class="dot {{ 'ok' if tailscale_status.connected else ('warn' if tailscale_status.installed else 'err') }}" id="ts-state-dot"></span>
                   <span id="ts-state-text">
-                    {% if tailscale_status.connected %}Verbunden{% elif not tailscale_status.installed %}Nicht installiert{% else %}Getrennt{% endif %}
+                    {% if tailscale_status.connected %}Verbunden{% elif tailscale_status.offline_warning %}Offline (Tailnet nicht erreichbar){% elif not tailscale_status.installed %}Nicht installiert{% else %}Getrennt{% endif %}
                   </span>
                 </span>
                 <span id="ts-ip-wrap" {% if not tailscale_status.ip %}hidden{% endif %}>
@@ -1611,6 +1642,15 @@
               </button>
             </div>
 
+            <div id="ts-health-alert" class="hw-alert" {% if not tailscale_status.offline_warning and not tailscale_status.health %}hidden{% endif %}>
+              {% if tailscale_status.offline_warning %}
+                Tailscale ist zwar angemeldet, meldet aktuell aber <strong>Offline</strong> (kein Internet/WLAN, Firewall oder Dienst-H&auml;nger).
+              {% endif %}
+              {% if tailscale_status.health %}
+                {{ tailscale_status.health | join(' · ') }}
+              {% endif %}
+            </div>
+
             <!-- Fall 1: Tailscale nicht installiert -->
             <div id="ts-not-installed" {% if tailscale_status.installed %}hidden{% endif %}>
               <div class="hw-alert">
@@ -1622,7 +1662,7 @@
             </div>
 
             <!-- Fall 2: Installiert, aber getrennt / Anmeldung erforderlich -->
-            <div id="ts-disconnected" {% if not tailscale_status.installed or tailscale_status.connected %}hidden{% endif %}>
+            <div id="ts-disconnected" {% if not tailscale_status.installed or tailscale_status.logged_in %}hidden{% endif %}>
               <p class="helper-text" style="margin-top: 0;">
                 Verbinde dieses Ger&auml;t als <strong><code id="ts-target-hostname">{{ hardware.system.hostname }}</code></strong> mit deinem Tailnet &ndash; direkt per Browser-Login oder optional per Auth-Key.
               </p>
@@ -1675,12 +1715,15 @@
               </label>
             </div>
 
-            <!-- Fall 3: Verbunden -->
-            <div id="ts-connected" {% if not tailscale_status.connected %}hidden{% endif %}>
+            <!-- Fall 3: Angemeldet (Verbunden oder Offline) -->
+            <div id="ts-connected" {% if not tailscale_status.logged_in %}hidden{% endif %}>
               <div class="row-actions" style="margin-top: 0;">
                 <a id="ts-ui-link" href="{{ tailscale_status.ui_url or '#' }}" target="_blank" rel="noopener noreferrer" role="button" class="outline" style="width: auto; margin: 0;">
                   Web-UI &uuml;ber Tailscale &ouml;ffnen &nearr;
                 </a>
+                <button type="button" id="btn-ts-restart" class="secondary outline">
+                  Tailscale-Dienst neu starten
+                </button>
                 <button type="button" id="btn-ts-logout" class="outline btn-danger">
                   Vom Tailnet trennen (Logout)
                 </button>
@@ -3509,16 +3552,31 @@
       if (!ts) return;
       currentTailscale = ts;
 
-      const dotCls = ts.connected ? "ok" : (ts.installed ? "warn" : "err");
+      const isLoggedIn = Boolean(ts.logged_in || ts.connected);
+      const isOffline = Boolean(ts.offline_warning || (isLoggedIn && !ts.connected));
+      const dotCls = ts.connected ? "ok" : (isOffline ? "err" : (ts.installed ? "warn" : "err"));
       const stateLabel = ts.connected
         ? "Verbunden"
-        : (!ts.installed ? "Nicht installiert" : (ts.auth_url ? "Anmeldung offen" : "Getrennt"));
+        : (isOffline
+          ? "Offline (Tailnet nicht erreichbar)"
+          : (!ts.installed ? "Nicht installiert" : (ts.auth_url ? "Anmeldung offen" : "Getrennt")));
 
       $("ts-state-dot").className = `dot ${dotCls}`;
       $("ts-state-text").textContent = stateLabel;
       $("meta-tailscale").textContent = ts.connected
         ? `Verbunden · ${ts.ip}`
-        : (!ts.installed ? "Nicht installiert" : (ts.auth_url ? "Anmeldung offen" : "Getrennt"));
+        : (isOffline
+          ? `Offline · ${ts.ip}`
+          : (!ts.installed ? "Nicht installiert" : (ts.auth_url ? "Anmeldung offen" : "Getrennt")));
+
+      const healthEl = $("ts-health-alert");
+      if (healthEl) {
+        const msgs = [];
+        if (isOffline) msgs.push("Tailscale ist angemeldet, aber aktuell OFFLINE (WLAN/Internet, Firewall oder tailscaled-Haenger pruefen).");
+        if (Array.isArray(ts.health) && ts.health.length) msgs.push(ts.health.join(" · "));
+        healthEl.textContent = msgs.join(" — ");
+        healthEl.hidden = msgs.length === 0;
+      }
 
       $("ts-ip-wrap").hidden = !ts.ip;
       $("ts-ip-val").textContent = ts.ip || "";
@@ -3528,15 +3586,15 @@
       $("ts-ver-val").textContent = ts.version ? `v${ts.version}` : "";
 
       $("ts-not-installed").hidden = Boolean(ts.installed);
-      $("ts-disconnected").hidden = !ts.installed || Boolean(ts.connected);
-      $("ts-connected").hidden = !ts.connected;
+      $("ts-disconnected").hidden = !ts.installed || isLoggedIn;
+      $("ts-connected").hidden = !isLoggedIn;
 
-      if (ts.connected && ts.ui_url) {
+      if (isLoggedIn && ts.ui_url) {
         $("ts-ui-link").href = ts.ui_url;
       }
 
       const authBox = $("ts-auth-box");
-      if (!ts.connected && ts.auth_url) {
+      if (!isLoggedIn && ts.auth_url) {
         authBox.hidden = false;
         $("ts-auth-link-btn").href = ts.auth_url;
         $("ts-auth-url-text").textContent = ts.auth_url;
@@ -3547,7 +3605,7 @@
         startTailscalePoll();
       } else {
         authBox.hidden = true;
-        if (ts.connected || !ts.installed) {
+        if (isLoggedIn || !ts.installed) {
           tsLastAuthUrl = "";
           stopTailscalePoll();
         }
@@ -3573,6 +3631,7 @@
         install: "Installiere Tailscale...",
         login: "Erstelle Login-Link...",
         authkey: "Verbinde...",
+        restart: "Starte neu...",
         logout: "Trenne...",
       };
       setBusy(btn, true, busyLabels[action] || "Arbeite...");
@@ -3604,6 +3663,7 @@
     $("btn-ts-refresh").addEventListener("click", () => refreshTailscaleStatus(true));
     $("btn-ts-install").addEventListener("click", (e) => runTailscaleAction("install", e.currentTarget));
     $("btn-ts-login").addEventListener("click", (e) => runTailscaleAction("login", e.currentTarget));
+    $("btn-ts-restart").addEventListener("click", (e) => runTailscaleAction("restart", e.currentTarget));
 
     $("btn-ts-authkey").addEventListener("click", async (e) => {
       const keyInput = $("ts-authkey");

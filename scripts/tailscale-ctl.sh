@@ -178,6 +178,17 @@ except Exception:
         log "Geraet wurde vom Tailnet getrennt."
         ;;
 
+    restart)
+        if ! command -v tailscale >/dev/null 2>&1; then
+            err "Tailscale ist nicht installiert."
+            exit 1
+        fi
+        log "Starte tailscaled.service neu..."
+        systemctl restart tailscaled.service
+        sleep 2
+        log "tailscaled.service wurde neu gestartet."
+        ;;
+
     *)
         err "Unbekannte Tailscale-Aktion: ${ACTION}"
         exit 1

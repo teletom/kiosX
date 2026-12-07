@@ -2643,6 +2643,145 @@ class VideoPlaylistManager:
 video_manager = VideoPlaylistManager()
 
 
+def get_network_status() -> dict[str, Any]:
+    """Liest Live-Status von Ethernet, WLAN (inkl. Signal/SSID) und Default-Gateway ohne Root."""
+    ip_map: dict[str, list[str]] = {}
+    state_map: dict[str, str] = {}
+
+    if shutil.which("ip"):
+        res = run_cmd(["ip", "-br", "-4", "addr", "show"], timeout=3)
+        if res.returncode == 0:
+            for line in res.stdout.splitlines():
+                parts = line.split()
+                if len(parts) < 2:
+                    continue
+                ifname = parts[0].split("@", 1)[0]
+                state_map[ifname] = parts[1].upper()
+                ips = [p.split("/", 1)[0] for p in parts[2:] if "/" in p and "." in p]
+                ip_map[ifname] = ips
+
+    gateway = ""
+    default_dev = ""
+    if shutil.which("ip"):
+        r_gw = run_cmd(["ip", "route", "show", "default"], timeout=3)
+        if r_gw.returncode == 0:
+            for line in r_gw.stdout.splitlines():
+                m_gw = re.search(r"\bvia\s+([0-9.]+)", line)
+                m_dev = re.search(r"\bdev\s+(\S+)", line)
+                if m_gw:
+                    gateway = m_gw.group(1)
+                if m_dev:
+                    default_dev = m_dev.group(1)
+                if gateway or default_dev:
+                    break
+
+    wireless_stats: dict[str, dict[str, Any]] = {}
+    proc_wl = Path("/proc/net/wireless")
+    if proc_wl.is_file():
+        try:
+            for line in proc_wl.read_text(encoding="utf-8", errors="ignore").splitlines()[2:]:
+                if ":" not in line:
+                    continue
+                iface_part, rest = line.split(":", 1)
+                iface = iface_part.strip()
+                cols = rest.split()
+                if len(cols) >= 3:
+                    try:
+                        qual = float(cols[1].rstrip("."))
+                        level = float(cols[2].rstrip("."))
+                        pct = max(0, min(100, int(round((qual / 70.0) * 100)))) if qual <= 70 else int(min(100, qual))
+                        wireless_stats[iface] = {
+                            "quality_pct": pct,
+                            "signal_dbm": int(round(level)) if level < 0 else None,
+                        }
+                    except ValueError:
+                        pass
+        except OSError:
+            pass
+
+    iw_bin = shutil.which("iw")
+    ethernet_list: list[dict[str, Any]] = []
+    wifi_list: list[dict[str, Any]] = []
+
+    net_root = Path("/sys/class/net")
+    if net_root.is_dir():
+        for entry in sorted(net_root.iterdir(), key=lambda p: p.name):
+            iface = entry.name
+            if iface == "lo" or iface.startswith(("tailscale", "docker", "br-", "veth", "virbr", "lxd")):
+                continue
+            is_wifi = (entry / "wireless").is_dir() or (entry / "phy80211").is_dir()
+            oper = state_map.get(iface, "")
+            if not oper and (entry / "operstate").is_file():
+                try:
+                    oper = (entry / "operstate").read_text(encoding="utf-8").strip().upper()
+                except OSError:
+                    oper = "UNKNOWN"
+            ips = ip_map.get(iface, [])
+            ipv4 = ips[0] if ips else ""
+            up = oper == "UP" and bool(ipv4)
+
+            if is_wifi:
+                ssid = ""
+                wstat = wireless_stats.get(iface, {})
+                signal_dbm = wstat.get("signal_dbm")
+                quality_pct = wstat.get("quality_pct")
+                if iw_bin:
+                    r_iw = run_cmd([iw_bin, "dev", iface, "link"], timeout=3)
+                    if r_iw.returncode == 0 and "Not connected" not in r_iw.stdout:
+                        m_ssid = re.search(r"(?m)^\s*SSID:\s*(.+)$", r_iw.stdout)
+                        if m_ssid:
+                            ssid = m_ssid.group(1).strip()
+                        m_sig = re.search(r"(?m)^\s*signal:\s*(-?\d+)\s*dBm", r_iw.stdout)
+                        if m_sig:
+                            signal_dbm = int(m_sig.group(1))
+                wifi_list.append(
+                    {
+                        "iface": iface,
+                        "state": oper or "DOWN",
+                        "connected": up,
+                        "ip": ipv4,
+                        "ssid": ssid,
+                        "signal_dbm": signal_dbm,
+                        "quality_pct": quality_pct,
+                        "is_default": iface == default_dev,
+                    }
+                )
+            elif iface.startswith(("en", "eth")):
+                ethernet_list.append(
+                    {
+                        "iface": iface,
+                        "state": oper or "DOWN",
+                        "connected": up,
+                        "ip": ipv4,
+                        "is_default": iface == default_dev,
+                    }
+                )
+
+    online_eth = next((e for e in ethernet_list if e["connected"]), None)
+    online_wifi = next((w for w in wifi_list if w["connected"]), None)
+    online = bool(gateway) and bool(online_eth or online_wifi)
+
+    if online_eth and (not online_wifi or online_eth["is_default"]):
+        summary = f"LAN ({online_eth['iface']})"
+    elif online_wifi:
+        sig_txt = f" · {online_wifi['signal_dbm']} dBm" if online_wifi.get("signal_dbm") is not None else ""
+        ssid_txt = online_wifi["ssid"] or online_wifi["iface"]
+        summary = f"WLAN: {ssid_txt}{sig_txt}"
+    elif online_eth:
+        summary = f"LAN ({online_eth['iface']})"
+    else:
+        summary = "Offline (kein LAN/WLAN)"
+
+    return {
+        "online": online,
+        "summary": summary,
+        "gateway": gateway,
+        "default_dev": default_dev,
+        "ethernet": ethernet_list,
+        "wifi": wifi_list,
+    }
+
+
 def build_device_info(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     cfg = cfg or load_config()
     hostname = socket.gethostname()
@@ -2687,6 +2826,7 @@ def build_device_info(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
         "touch_test_active": get_touch_test_pid() is not None,
         "browser_running": is_browser_running(),
         "schedule_status": schedule_manager.evaluate(cfg),
+        "network": get_network_status(),
     }
 
 
@@ -4404,9 +4544,12 @@ def get_tailscale_status() -> dict[str, Any]:
         "installed": bool(ts_bin),
         "version": "",
         "backend_state": "NotInstalled" if not ts_bin else "Unknown",
+        "logged_in": False,
         "connected": False,
+        "offline_warning": False,
         "needs_login": False,
         "online": False,
+        "health": [],
         "ip": "",
         "ips": [],
         "hostname": "",
@@ -4463,19 +4606,26 @@ def get_tailscale_status() -> dict[str, Any]:
         except OSError:
             pass
 
-    connected = state == "Running" and bool(ipv4)
+    online = bool(self_info.get("Online", False))
+    health_list = [str(h).strip() for h in (data.get("Health") or []) if str(h).strip()]
+    logged_in = state == "Running" and bool(ipv4)
+    connected = logged_in and online
+    offline_warning = logged_in and not online
     base.update(
         {
             "backend_state": state,
+            "logged_in": logged_in,
             "connected": connected,
+            "offline_warning": offline_warning,
             "needs_login": state in ("NeedsLogin", "NoState", "Stopped"),
-            "online": bool(self_info.get("Online", False)),
+            "online": online,
+            "health": health_list,
             "ip": ipv4,
             "ips": ips,
             "hostname": str(self_info.get("HostName") or ""),
             "dns_name": dns_name,
-            "auth_url": auth_url if not connected else "",
-            "ui_url": f"http://{ipv4}:{LISTEN_PORT}" if connected else "",
+            "auth_url": auth_url if not logged_in else "",
+            "ui_url": f"http://{ipv4}:{LISTEN_PORT}" if logged_in else "",
         }
     )
     return base
@@ -4516,8 +4666,8 @@ def api_tailscale_action():
     action = str(payload.get("action") or "").strip().lower()
     authkey = str(payload.get("authkey") or "").strip()
 
-    if action not in ("login", "authkey", "logout", "install"):
-        return jsonify({"ok": False, "message": "Ungueltige Tailscale-Aktion (erlaubt: login, authkey, logout, install)."}), 400
+    if action not in ("login", "authkey", "logout", "install", "restart"):
+        return jsonify({"ok": False, "message": "Ungueltige Tailscale-Aktion (erlaubt: login, authkey, logout, install, restart)."}), 400
 
     if action == "authkey":
         if not authkey or any(ch.isspace() for ch in authkey) or len(authkey) < 12:
@@ -4592,6 +4742,12 @@ def api_tailscale_action():
                 f"Erfolgreich mit Tailnet verbunden ({status['ip']})."
                 if status["connected"]
                 else "Auth-Key uebermittelt – pruefe Verbindungsstatus."
+            )
+        elif action == "restart":
+            msg = (
+                f"Tailscale-Dienst neu gestartet – online ({status['ip']})."
+                if status["connected"]
+                else "Tailscale-Dienst neu gestartet (noch offline – Internet/WLAN pruefen)."
             )
         else:
             msg = "Geraet wurde vom Tailnet getrennt."

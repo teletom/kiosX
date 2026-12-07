@@ -138,6 +138,7 @@ BASE_PACKAGES=(
     dbus-user-session
     libpam-systemd
     wpasupplicant
+    iw
     avahi-daemon
     avahi-utils
     xorg
