@@ -150,6 +150,7 @@ BASE_PACKAGES=(
     unclutter
     feh
     scrot
+    ffmpeg
     pipewire
     wireplumber
     pipewire-pulse
@@ -463,6 +464,16 @@ if [[ ! -f "${CONFIG_FILE}" ]] || ! jq empty "${CONFIG_FILE}" &>/dev/null; then
       "install_dir": "/opt/party-jukebox",
       "music_dir": "/srv/musik",
       "port": 8000
+    },
+    "video": {
+      "media_dir": "/srv/videos",
+      "muted": false,
+      "fit": "contain",
+      "shuffle": false,
+      "transition": "fade",
+      "image_duration_sec": 10,
+      "auto_transcode": true,
+      "playlist": []
     }
   },
   "display": {
@@ -524,7 +535,7 @@ else
         --arg id "${EXISTING_ID}" \
         --arg wp "${DEFAULT_WALLPAPER_URL}" '
         .device_id = (if (.device_id // "") == "" then $id else .device_id end) |
-        .mode = (if has("mode") and (.mode == "website" or .mode == "jukebox") then .mode else "website" end) |
+        .mode = (if has("mode") and (.mode == "website" or .mode == "jukebox" or .mode == "video") then .mode else "website" end) |
         .splash_seconds = (if has("splash_seconds") then .splash_seconds else 15 end) |
         .wallpaper_url = (if has("wallpaper_url") then .wallpaper_url else $wp end) |
         .gesture_enabled = (if has("gesture_enabled") then .gesture_enabled else true end) |
@@ -536,6 +547,16 @@ else
           "music_dir": "/srv/musik",
           "port": 8000
         } * (.apps.jukebox // {})) |
+        .apps.video = ({
+          "media_dir": "/srv/videos",
+          "muted": false,
+          "fit": "contain",
+          "shuffle": false,
+          "transition": "fade",
+          "image_duration_sec": 10,
+          "auto_transcode": true,
+          "playlist": []
+        } * (.apps.video // {})) |
         .touch.rotation = (if (.touch.rotation // "auto") == "0" then "auto" else (.touch.rotation // "auto") end) |
         .schedule = (if has("schedule") then .schedule else {
           "enabled": false,
@@ -586,11 +607,18 @@ if [[ ! -s "${WALLPAPER_FILE}" && -n "${WALLPAPER_URL}" ]]; then
     fi
 fi
 
-# Schreibrechte fuer den Kiosk-User (inkl. atomarem Rename im Verzeichnis /etc/kiosk)
+# Schreibrechte fuer den Kiosk-User (inkl. atomarem Rename im Verzeichnis /etc/kiosk & Video-Ordner)
 chown -R "${KIOSK_USER}:${KIOSK_USER}" "${CONFIG_DIR}"
 chmod 0775 "${CONFIG_DIR}"
 chmod 0664 "${CONFIG_FILE}"
 [[ -f "${WALLPAPER_FILE}" ]] && chmod 0664 "${WALLPAPER_FILE}"
+
+VIDEO_DIR="$(jq -r '.apps.video.media_dir // "/srv/videos"' "${CONFIG_FILE}" 2>/dev/null || echo "/srv/videos")"
+if [[ "${VIDEO_DIR}" == /* ]]; then
+    mkdir -p "${VIDEO_DIR}"
+    chown "${KIOSK_USER}:${KIOSK_USER}" "${VIDEO_DIR}"
+    chmod 0775 "${VIDEO_DIR}"
+fi
 
 # 7. Avahi / mDNS fuer LAN-Erreichbarkeit (<hostname>.local & kiosx-<id>.local)
 log "Konfiguriere avahi-daemon (mDNS)..."

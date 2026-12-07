@@ -338,6 +338,8 @@ cmd_status() {
     local effective_url="${url}"
     if [[ "${mode}" == "jukebox" ]]; then
         effective_url="http://127.0.0.1:${jb_port}/"
+    elif [[ "${mode}" == "video" ]]; then
+        effective_url="http://127.0.0.1:${KIOSK_PORT}/video-player"
     fi
 
     local lan_ip ts_ip
@@ -490,9 +492,9 @@ cmd_mode() {
     fi
 
     case "${new_mode}" in
-        website|jukebox) ;;
+        website|jukebox|video) ;;
         *)
-            err "Ungueltiger Modus: ${new_mode} (erlaubt: website | jukebox)"
+            err "Ungueltiger Modus: ${new_mode} (erlaubt: website | jukebox | video)"
             exit 1
             ;;
     esac
@@ -514,8 +516,8 @@ cmd_mode() {
     if [[ "${new_mode}" == "jukebox" ]]; then
         info "Starte Party-Jukebox..."
         run_as_kiosk "${jb_dir}/jukebox" start || warn "Party-Jukebox konnte nicht gestartet werden."
-    elif [[ "${cur_mode}" == "jukebox" && "${new_mode}" == "website" && -x "${jb_dir}/jukebox" ]]; then
-        info "Stoppe Party-Jukebox (Wechsel zu Website-Modus)..."
+    elif [[ "${cur_mode}" == "jukebox" && "${new_mode}" != "jukebox" && -x "${jb_dir}/jukebox" ]]; then
+        info "Stoppe Party-Jukebox (Wechsel zu ${new_mode}-Modus)..."
         run_as_kiosk "${jb_dir}/jukebox" stop || true
     fi
 
@@ -763,7 +765,8 @@ ${C_BOLD}Befehle:${C_RESET}
   apply                   Wendet /etc/kiosk/config.json sofort live an (xrandr/xinput/pactl)
   display <on|off|auto> [both|primary|secondary]
                           Schaltet Monitor(e) sofort ein, in Standby oder auf Zeitplan-Automatik
-  mode [website|jukebox]  Zeigt aktuellen Kiosk-Modus oder wechselt Modus inkl. App-Steuerung
+  mode [website|jukebox|video]
+                          Zeigt aktuellen Kiosk-Modus oder wechselt Modus inkl. App-Steuerung
   url [neue-url]          Zeigt aktuelle Kiosk-URL oder setzt eine neue inkl. Neustart
   hostname [neuer-name]   Zeigt oder aendert den System-Hostnamen (inkl. /etc/hosts & mDNS)
   prepare-clone [opt]     Bereitet Geraet fuer Image-Klonen vor (--dry-run|--reset-hardware|--poweroff)

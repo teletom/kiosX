@@ -102,6 +102,7 @@ app.secret_key = _load_or_create_secret_key()
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=8)
+app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024  # 2 GB fuer Video-Uploads
 
 DEFAULT_WALLPAPER_URL = (
     "https://images.unsplash.com/photo-1493606278519-11aa9f86e40a"
@@ -111,7 +112,14 @@ DEVICE_ID_ALPHABET = "23456789ABCDEFGHJKMNPQRSTVWXYZ"
 DEVICE_ID_LENGTH = 4
 MAX_WALLPAPER_BYTES = 15 * 1024 * 1024  # 15 MB
 
-VALID_KIOSK_MODES = ("website", "jukebox")
+VALID_KIOSK_MODES = ("website", "jukebox", "video")
+VALID_VIDEO_FITS = ("contain", "cover")
+VALID_VIDEO_TRANSITIONS = ("fade", "none")
+VIDEO_ALLOWED_EXTS = (".mp4", ".m4v", ".webm", ".mov", ".mkv", ".avi", ".ogv")
+IMAGE_ALLOWED_EXTS = (".jpg", ".jpeg", ".png", ".webp")
+BROWSER_NATIVE_VIDEO_CODECS = ("h264", "vp8", "vp9", "av1")
+BROWSER_NATIVE_AUDIO_CODECS = ("aac", "mp3", "opus", "vorbis", "flac", "pcm_s16le", "")
+BROWSER_NATIVE_CONTAINERS = (".mp4", ".m4v", ".webm")
 VALID_DISPLAY_ROTATIONS = ("normal", "right", "inverted", "left")
 VALID_SECONDARY_MODES = ("off", "right", "left", "mirror")
 VALID_TOUCH_ROTATIONS = ("auto", "90", "180", "270")
@@ -189,6 +197,16 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "install_dir": "/opt/party-jukebox",
             "music_dir": "/srv/musik",
             "port": 8000,
+        },
+        "video": {
+            "media_dir": "/srv/videos",
+            "muted": False,
+            "fit": "contain",
+            "shuffle": False,
+            "transition": "fade",
+            "image_duration_sec": 10,
+            "auto_transcode": True,
+            "playlist": [],
         },
     },
     "display": {
@@ -825,6 +843,51 @@ def merge_defaults(raw: dict[str, Any] | None) -> dict[str, Any]:
                 except (TypeError, ValueError):
                     jb_cfg["port"] = 8000
 
+        raw_vid = raw_apps.get("video")
+        if isinstance(raw_vid, dict):
+            vid_cfg = cfg["apps"]["video"]
+            if isinstance(raw_vid.get("media_dir"), str) and raw_vid["media_dir"].strip():
+                vid_cfg["media_dir"] = raw_vid["media_dir"].strip()
+            for bkey in ("muted", "shuffle", "auto_transcode"):
+                if bkey in raw_vid and raw_vid[bkey] is not None:
+                    vid_cfg[bkey] = bool(raw_vid[bkey])
+            fit_val = str(raw_vid.get("fit") or "").strip().lower()
+            if fit_val in VALID_VIDEO_FITS:
+                vid_cfg["fit"] = fit_val
+            tr_val = str(raw_vid.get("transition") or "").strip().lower()
+            if tr_val in VALID_VIDEO_TRANSITIONS:
+                vid_cfg["transition"] = tr_val
+            if "image_duration_sec" in raw_vid and raw_vid["image_duration_sec"] is not None:
+                try:
+                    vid_cfg["image_duration_sec"] = max(2, min(600, int(raw_vid["image_duration_sec"])))
+                except (TypeError, ValueError):
+                    vid_cfg["image_duration_sec"] = 10
+            if isinstance(raw_vid.get("playlist"), list):
+                cleaned_pl: list[dict[str, Any]] = []
+                for entry in raw_vid["playlist"]:
+                    if not isinstance(entry, dict):
+                        continue
+                    fname = os.path.basename(str(entry.get("filename") or "").strip())
+                    item_id = str(entry.get("id") or "").strip()
+                    if not fname or not item_id:
+                        continue
+                    cleaned_pl.append(
+                        {
+                            "id": item_id,
+                            "filename": fname,
+                            "title": str(entry.get("title") or fname).strip()[:120] or fname,
+                            "type": "image" if str(entry.get("type") or "").lower() == "image" else "video",
+                            "enabled": bool(entry.get("enabled", True)),
+                            "duration_sec": float(entry.get("duration_sec") or 0.0),
+                            "resolution": str(entry.get("resolution") or "").strip(),
+                            "size_bytes": int(entry.get("size_bytes") or 0),
+                            "codec": str(entry.get("codec") or "").strip(),
+                            "status": str(entry.get("status") or "ready").strip(),
+                            "error": str(entry.get("error") or "").strip(),
+                        }
+                    )
+                vid_cfg["playlist"] = cleaned_pl
+
     if "splash_seconds" in raw and raw["splash_seconds"] is not None:
         try:
             cfg["splash_seconds"] = max(0, min(120, int(raw["splash_seconds"])))
@@ -1075,6 +1138,28 @@ def validate_and_normalize_payload(
             jb_cfg["port"] = jb_port
         except (TypeError, ValueError):
             return None, "Jukebox-Port muss eine gueltige Portnummer sein."
+
+        # Video-App-Konfiguration validieren (bestehende Playlist behalten, falls nicht im Payload)
+        vid_cfg = cfg["apps"]["video"]
+        raw_apps_in = payload.get("apps") if isinstance(payload.get("apps"), dict) else {}
+        raw_vid_in = raw_apps_in.get("video") if isinstance(raw_apps_in.get("video"), dict) else {}
+        existing_vid = ((existing_config or {}).get("apps") or {}).get("video") or {}
+        if "playlist" not in raw_vid_in and isinstance(existing_vid.get("playlist"), list):
+            vid_cfg["playlist"] = copy.deepcopy(existing_vid["playlist"])
+
+        media_dir = str(vid_cfg.get("media_dir") or "/srv/videos").strip()
+        if not media_dir.startswith("/"):
+            return None, "Video-Ordner muss ein absoluter Pfad sein (z. B. /srv/videos)."
+        vid_cfg["media_dir"] = media_dir
+
+        if vid_cfg.get("fit") not in VALID_VIDEO_FITS:
+            vid_cfg["fit"] = "contain"
+        if vid_cfg.get("transition") not in VALID_VIDEO_TRANSITIONS:
+            vid_cfg["transition"] = "fade"
+        try:
+            vid_cfg["image_duration_sec"] = max(2, min(600, int(vid_cfg.get("image_duration_sec", 10))))
+        except (TypeError, ValueError):
+            vid_cfg["image_duration_sec"] = 10
 
     # Touch-Geste (Z-Muster) & LAN-PIN validieren
     if "gesture_enabled" in payload:
@@ -1596,9 +1681,12 @@ def get_version_info() -> dict[str, str]:
 
 def get_effective_target_url(cfg: dict[str, Any]) -> str:
     """Liefert je nach aktivem Kiosk-Modus die effektive Ziel-URL fuer Chromium und /splash."""
-    if cfg.get("mode") == "jukebox":
+    mode = cfg.get("mode", "website")
+    if mode == "jukebox":
         jb_port = int(((cfg.get("apps") or {}).get("jukebox") or {}).get("port", 8000))
         return f"http://127.0.0.1:{jb_port}/"
+    if mode == "video":
+        return f"http://127.0.0.1:{LISTEN_PORT}/video-player"
     return str(cfg.get("url") or "https://example.com")
 
 
@@ -2156,6 +2244,403 @@ class JukeboxManager:
 
 
 jukebox_manager = JukeboxManager()
+
+
+# ---------------------------------------------------------------------------
+# App-Manager: Video- & Medien-Playlist (Dauerschleife in Chromium)
+# ---------------------------------------------------------------------------
+class VideoPlaylistManager:
+    """Verwaltet Video-/Bild-Uploads, ffprobe-Analyse, H.264-Auto-Konvertierung & Live-Playlist."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._revision: int = 1
+        self._cmd_seq: int = 0
+        self._cmd_action: str = ""
+        self._player_state: dict[str, Any] = {
+            "item_id": "",
+            "title": "",
+            "index": -1,
+            "total": 0,
+            "paused": False,
+            "standby": False,
+            "updated_at": 0.0,
+        }
+        self._transcode_queue: list[tuple[str, str]] = []
+        self._transcode_worker_running: bool = False
+
+    def bump_revision(self) -> int:
+        with self._lock:
+            self._revision += 1
+            return self._revision
+
+    def send_control(self, action: str) -> dict[str, Any]:
+        with self._lock:
+            self._cmd_seq += 1
+            self._cmd_action = action
+            return {"cmd_seq": self._cmd_seq, "cmd_action": self._cmd_action}
+
+    def update_player_state(self, payload: dict[str, Any]) -> None:
+        with self._lock:
+            self._player_state = {
+                "item_id": str(payload.get("item_id") or "")[:40],
+                "title": str(payload.get("title") or "")[:120],
+                "index": int(payload.get("index", -1)) if str(payload.get("index", "")).lstrip("-").isdigit() else -1,
+                "total": max(0, int(payload.get("total", 0))) if str(payload.get("total", "")).isdigit() else 0,
+                "paused": bool(payload.get("paused", False)),
+                "standby": bool(payload.get("standby", False)),
+                "updated_at": time.time(),
+            }
+
+    def get_media_dir(self, cfg: dict[str, Any] | None = None) -> Path:
+        cfg = cfg or load_config(ensure_id=False)
+        vid = (cfg.get("apps") or {}).get("video") or {}
+        return Path(str(vid.get("media_dir") or "/srv/videos"))
+
+    def ensure_media_dir(self, cfg: dict[str, Any] | None = None) -> tuple[Path | None, str | None]:
+        mdir = self.get_media_dir(cfg)
+        try:
+            mdir.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            return None, f"Video-Ordner '{mdir}' konnte nicht erstellt werden ({exc}). Bitte einmal 'sudo bash /opt/kiosX/install.sh --skip-netplan' ausfuehren."
+        if not os.access(mdir, os.W_OK):
+            return None, f"Keine Schreibrechte in '{mdir}'. Bitte Rechte fuer den Kiosk-Benutzer setzen."
+        return mdir, None
+
+    def get_disk_stats(self, mdir: Path) -> dict[str, Any]:
+        probe_path = mdir if mdir.exists() else mdir.parent
+        while not probe_path.exists() and probe_path != probe_path.parent:
+            probe_path = probe_path.parent
+        try:
+            usage = shutil.disk_usage(probe_path)
+            used_media = _path_size_bytes(mdir) if mdir.is_dir() else 0
+            return {
+                "path": str(mdir),
+                "writable": mdir.is_dir() and os.access(mdir, os.W_OK),
+                "free_bytes": usage.free,
+                "total_bytes": usage.total,
+                "free_gb": round(usage.free / (1024 ** 3), 1),
+                "total_gb": round(usage.total / (1024 ** 3), 1),
+                "media_mb": round(used_media / (1024 ** 2), 1),
+            }
+        except OSError:
+            return {
+                "path": str(mdir),
+                "writable": False,
+                "free_bytes": 0,
+                "total_bytes": 0,
+                "free_gb": 0.0,
+                "total_gb": 0.0,
+                "media_mb": 0.0,
+            }
+
+    def sanitize_filename(self, raw_name: str, item_id: str) -> tuple[str, str, str] | None:
+        base = os.path.basename(str(raw_name or "").strip())
+        if not base or "." not in base:
+            return None
+        stem, ext = os.path.splitext(base)
+        ext = ext.lower()
+        if ext in VIDEO_ALLOWED_EXTS:
+            media_type = "video"
+        elif ext in IMAGE_ALLOWED_EXTS:
+            media_type = "image"
+        else:
+            return None
+        clean_stem = re.sub(r"[^a-zA-Z0-9._-]+", "_", stem).strip("._-")[:64] or "clip"
+        title = re.sub(r"[_-]+", " ", stem).strip()[:100] or clean_stem
+        safe_name = f"{item_id}_{clean_stem}{ext}"
+        return safe_name, media_type, title
+
+    def probe_media(self, filepath: Path, media_type: str) -> dict[str, Any]:
+        info: dict[str, Any] = {
+            "duration_sec": 0.0,
+            "resolution": "",
+            "video_codec": "",
+            "audio_codec": "",
+            "needs_transcode": False,
+        }
+        ffprobe = shutil.which("ffprobe")
+        if not ffprobe or not filepath.is_file():
+            if media_type == "video" and filepath.suffix.lower() not in BROWSER_NATIVE_CONTAINERS:
+                info["needs_transcode"] = True
+            return info
+
+        try:
+            res = subprocess.run(
+                [
+                    ffprobe,
+                    "-v",
+                    "quiet",
+                    "-print_format",
+                    "json",
+                    "-show_format",
+                    "-show_streams",
+                    str(filepath),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+            if res.returncode != 0 or not res.stdout.strip():
+                return info
+            data = json.loads(res.stdout)
+        except Exception:
+            return info
+
+        fmt = data.get("format") or {}
+        try:
+            dur = float(fmt.get("duration") or 0.0)
+            if dur > 0:
+                info["duration_sec"] = round(dur, 1)
+        except (TypeError, ValueError):
+            pass
+
+        v_codec = ""
+        a_codec = ""
+        width = 0
+        height = 0
+        pix_fmt = ""
+        for stream in data.get("streams") or []:
+            ctype = stream.get("codec_type")
+            if ctype == "video" and not v_codec:
+                v_codec = str(stream.get("codec_name") or "").lower()
+                width = int(stream.get("width") or 0)
+                height = int(stream.get("height") or 0)
+                pix_fmt = str(stream.get("pix_fmt") or "").lower()
+            elif ctype == "audio" and not a_codec:
+                a_codec = str(stream.get("codec_name") or "").lower()
+
+        if width > 0 and height > 0:
+            info["resolution"] = f"{width}x{height}"
+        info["video_codec"] = v_codec
+        info["audio_codec"] = a_codec
+
+        if media_type == "video":
+            ext_ok = filepath.suffix.lower() in BROWSER_NATIVE_CONTAINERS
+            v_ok = v_codec in BROWSER_NATIVE_VIDEO_CODECS and (not pix_fmt or "10" not in pix_fmt and "12" not in pix_fmt)
+            a_ok = a_codec in BROWSER_NATIVE_AUDIO_CODECS
+            info["needs_transcode"] = not (ext_ok and v_ok and a_ok)
+
+        return info
+
+    def _enqueue_transcode(self, item_id: str, src_path: Path) -> None:
+        with self._lock:
+            self._transcode_queue.append((item_id, str(src_path)))
+            if self._transcode_worker_running:
+                return
+            self._transcode_worker_running = True
+
+        t = threading.Thread(target=self._transcode_loop, name="kiosx-video-transcode", daemon=True)
+        t.start()
+
+    def _transcode_loop(self) -> None:
+        ffmpeg_bin = shutil.which("ffmpeg")
+        while True:
+            with self._lock:
+                if not self._transcode_queue:
+                    self._transcode_worker_running = False
+                    return
+                item_id, src_str = self._transcode_queue.pop(0)
+
+            src_path = Path(src_str)
+            if not ffmpeg_bin or not src_path.is_file():
+                self._update_item_status(item_id, status="ready" if src_path.is_file() else "error", error="ffmpeg nicht verfuegbar")
+                continue
+
+            dst_name = src_path.stem + ".mp4"
+            if dst_name == src_path.name:
+                dst_name = src_path.stem + "_h264.mp4"
+            dst_path = src_path.parent / dst_name
+            tmp_out = src_path.parent / f".tmp_{item_id}.mp4"
+
+            cmd = [
+                ffmpeg_bin,
+                "-nostdin",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-i",
+                str(src_path),
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-crf",
+                "22",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "160k",
+                "-movflags",
+                "+faststart",
+                str(tmp_out),
+            ]
+            try:
+                res = subprocess.run(cmd, capture_output=True, text=True, timeout=1800, check=False)
+                if res.returncode == 0 and tmp_out.is_file() and tmp_out.stat().st_size > 0:
+                    os.replace(tmp_out, dst_path)
+                    try:
+                        os.chmod(dst_path, 0o664)
+                    except OSError:
+                        pass
+                    if dst_path != src_path:
+                        src_path.unlink(missing_ok=True)
+                    meta = self.probe_media(dst_path, "video")
+                    self._update_item_status(
+                        item_id,
+                        status="ready",
+                        filename=dst_path.name,
+                        size_bytes=dst_path.stat().st_size,
+                        duration_sec=meta["duration_sec"],
+                        resolution=meta["resolution"],
+                        codec=meta["video_codec"] or "h264",
+                        error="",
+                    )
+                else:
+                    tmp_out.unlink(missing_ok=True)
+                    err_txt = (res.stderr or res.stdout).strip()[:240] or f"ffmpeg Exit {res.returncode}"
+                    self._update_item_status(item_id, status="error", error=f"Konvertierung fehlgeschlagen: {err_txt}")
+            except Exception as exc:
+                tmp_out.unlink(missing_ok=True)
+                self._update_item_status(item_id, status="error", error=f"Konvertierungsfehler: {exc}")
+
+    def _update_item_status(self, item_id: str, **updates: Any) -> None:
+        cfg = load_config(ensure_id=False)
+        vid = (cfg.get("apps") or {}).get("video") or {}
+        playlist = vid.get("playlist") or []
+        changed = False
+        for item in playlist:
+            if item.get("id") == item_id:
+                item.update(updates)
+                changed = True
+                break
+        if changed:
+            try:
+                save_config_atomic(cfg)
+            except OSError:
+                pass
+            self.bump_revision()
+
+    def add_uploaded_file(self, file_storage: Any, cfg: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
+        mdir, dir_err = self.ensure_media_dir(cfg)
+        if dir_err or mdir is None:
+            return None, dir_err
+
+        item_id = "v_" + secrets.token_hex(4)
+        parsed = self.sanitize_filename(getattr(file_storage, "filename", ""), item_id)
+        if not parsed:
+            allowed = ", ".join(VIDEO_ALLOWED_EXTS + IMAGE_ALLOWED_EXTS)
+            return None, f"Nicht unterstuetztes Dateiformat. Erlaubt: {allowed}"
+
+        safe_name, media_type, title = parsed
+        dst_path = mdir / safe_name
+        try:
+            file_storage.save(str(dst_path))
+            try:
+                os.chmod(dst_path, 0o664)
+            except OSError:
+                pass
+        except OSError as exc:
+            dst_path.unlink(missing_ok=True)
+            return None, f"Datei konnte nicht gespeichert werden: {exc}"
+
+        size_bytes = dst_path.stat().st_size if dst_path.is_file() else 0
+        if size_bytes == 0:
+            dst_path.unlink(missing_ok=True)
+            return None, "Hochgeladene Datei ist leer (0 Bytes)."
+
+        meta = self.probe_media(dst_path, media_type)
+        vid_cfg = (cfg.get("apps") or {}).get("video") or {}
+        auto_transcode = bool(vid_cfg.get("auto_transcode", True))
+        will_transcode = media_type == "video" and meta["needs_transcode"] and auto_transcode and bool(shutil.which("ffmpeg"))
+
+        item = {
+            "id": item_id,
+            "filename": safe_name,
+            "title": title,
+            "type": media_type,
+            "enabled": True,
+            "duration_sec": meta["duration_sec"],
+            "resolution": meta["resolution"],
+            "size_bytes": size_bytes,
+            "codec": meta["video_codec"] or (dst_path.suffix.lstrip(".").lower()),
+            "status": "transcoding" if will_transcode else "ready",
+            "error": "",
+        }
+
+        vid_cfg.setdefault("playlist", []).append(item)
+        save_config_atomic(cfg)
+        self.bump_revision()
+
+        if will_transcode:
+            self._enqueue_transcode(item_id, dst_path)
+
+        return item, None
+
+    def get_state(self, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+        cfg = cfg or load_config(ensure_id=False)
+        vid = (cfg.get("apps") or {}).get("video") or copy.deepcopy(DEFAULT_CONFIG["apps"]["video"])
+        mdir = self.get_media_dir(cfg)
+
+        items_out: list[dict[str, Any]] = []
+        active_ready = 0
+        transcoding_count = 0
+        for raw in vid.get("playlist") or []:
+            fname = os.path.basename(str(raw.get("filename") or ""))
+            fpath = mdir / fname
+            exists = bool(fname) and fpath.is_file()
+            st = str(raw.get("status") or "ready")
+            if st == "transcoding":
+                transcoding_count += 1
+            elif not exists and st == "ready":
+                st = "missing"
+            if raw.get("enabled", True) and st == "ready" and exists:
+                active_ready += 1
+            items_out.append(
+                {
+                    **raw,
+                    "filename": fname,
+                    "exists": exists,
+                    "status": st,
+                    "url": f"/media/videos/{urllib.parse.quote(fname)}" if fname else "",
+                }
+            )
+
+        with self._lock:
+            rev = self._revision
+            cmd_seq = self._cmd_seq
+            cmd_action = self._cmd_action
+            pstate = dict(self._player_state)
+
+        # Player-Status nur als "live" werten, wenn letztes Lebenszeichen < 30 s alt
+        pstate["live"] = (time.time() - float(pstate.get("updated_at") or 0.0)) < 30.0
+
+        return {
+            "media_dir": str(mdir),
+            "muted": bool(vid.get("muted", False)),
+            "fit": vid.get("fit", "contain"),
+            "shuffle": bool(vid.get("shuffle", False)),
+            "transition": vid.get("transition", "fade"),
+            "image_duration_sec": int(vid.get("image_duration_sec", 10)),
+            "auto_transcode": bool(vid.get("auto_transcode", True)),
+            "ffmpeg_available": bool(shutil.which("ffmpeg")),
+            "playlist": items_out,
+            "total_items": len(items_out),
+            "active_ready": active_ready,
+            "transcoding_count": transcoding_count,
+            "revision": rev,
+            "cmd_seq": cmd_seq,
+            "cmd_action": cmd_action,
+            "player_state": pstate,
+            "disk": self.get_disk_stats(mdir),
+        }
+
+
+video_manager = VideoPlaylistManager()
 
 
 def build_device_info(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -2977,15 +3462,47 @@ def index():
     hardware = collect_hardware(config)
     jukebox_status = jukebox_manager.get_status(config)
     tailscale_status = get_tailscale_status()
+    video_state = video_manager.get_state(config)
     return render_template(
         "index.html",
         config=config,
         hardware=hardware,
         jukebox_status=jukebox_status,
         tailscale_status=tailscale_status,
+        video_state=video_state,
         schedule_presets=SCHEDULE_PRESETS,
         lan_session_active=(not is_trusted_client(request.remote_addr) and bool(session.get("lan_authed"))),
     )
+
+
+@app.route("/video-player", methods=["GET"])
+def video_player_view():
+    """Vollbild-HTML5-Loop-Player fuer den Kiosk-Modus 'video'."""
+    config = load_config()
+    info = build_device_info(config)
+    video_state = video_manager.get_state(config)
+    return render_template("video_player.html", info=info, config=config, video_state=video_state)
+
+
+@app.route("/media/videos/<path:filename>", methods=["GET"])
+def serve_video_media(filename: str):
+    """Streamt Video- und Bilddateien sicher aus media_dir inkl. HTTP Range (206 Partial Content)."""
+    safe_name = os.path.basename(filename or "")
+    if not safe_name or safe_name != filename or safe_name.startswith("."):
+        return Response(status=404)
+    cfg = load_config(ensure_id=False)
+    mdir = video_manager.get_media_dir(cfg).resolve()
+    target = (mdir / safe_name).resolve()
+    try:
+        target.relative_to(mdir)
+    except ValueError:
+        return Response(status=403)
+    if not target.is_file():
+        return Response(status=404)
+    resp = send_file(str(target), conditional=True)
+    resp.headers["Accept-Ranges"] = "bytes"
+    resp.headers["Cache-Control"] = "public, max-age=3600"
+    return resp
 
 
 @app.route("/splash", methods=["GET"])
@@ -3129,15 +3646,19 @@ def save_settings():
                 browser_restarted = True
         else:
             warnings.append("[kiosX WARN] Party-Jukebox ist noch nicht installiert – bitte im Tab 'Kiosk-Modus & Apps' installieren.")
-    elif old_mode == "jukebox" and new_mode == "website":
-        # Beim Wechsel zurueck zu Website die Jukebox sauber stoppen (spart RAM/CPU)
+    elif old_mode == "jukebox" and new_mode != "jukebox":
+        # Beim Wechsel weg von Jukebox (zu Website oder Video) die Jukebox sauber stoppen (spart RAM/CPU)
         if jukebox_manager.is_installed(cfg):
             jukebox_manager.run_action("stop", cfg)
         restart_kiosk_browser_now()
         browser_restarted = True
-    elif new_mode == "website" and existing_cfg.get("url") != cfg.get("url"):
-        # Optional: URL geaendert im Website-Modus (Verhalten unveraendert, Nutzer kann neu starten)
-        pass
+    elif old_mode != new_mode and new_mode in ("video", "website"):
+        # Wechsel zwischen Website <-> Video -> Browser direkt auf neues Ziel laden
+        restart_kiosk_browser_now()
+        browser_restarted = True
+
+    if new_mode == "video" or ((existing_cfg.get("apps") or {}).get("video") != (cfg.get("apps") or {}).get("video")):
+        video_manager.bump_revision()
 
     if not apply_ok:
         return (
@@ -3172,9 +3693,153 @@ def save_settings():
             "config": cfg,
             "info": build_device_info(cfg),
             "jukebox": jukebox_manager.get_status(cfg),
+            "video": video_manager.get_state(cfg),
             "browser_restarted": browser_restarted,
         }
     )
+
+
+@app.route("/api/video/playlist", methods=["GET"])
+def api_video_playlist_get():
+    cfg = load_config(ensure_id=False)
+    return jsonify({"ok": True, "video": video_manager.get_state(cfg)})
+
+
+@app.route("/api/video/upload", methods=["POST"])
+def api_video_upload():
+    files = request.files.getlist("files")
+    if not files and "file" in request.files:
+        files = [request.files["file"]]
+    files = [f for f in files if f and getattr(f, "filename", "")]
+    if not files:
+        return jsonify({"ok": False, "message": "Keine Datei zum Hochladen ausgewaehlt."}), 400
+
+    cfg = load_config()
+    added: list[dict[str, Any]] = []
+    errors: list[str] = []
+    for fobj in files:
+        item, err_msg = video_manager.add_uploaded_file(fobj, cfg)
+        if err_msg:
+            errors.append(f"{fobj.filename}: {err_msg}")
+        elif item:
+            added.append(item)
+
+    state = video_manager.get_state(cfg)
+    if not added:
+        return jsonify({"ok": False, "message": "Upload fehlgeschlagen.", "errors": errors, "video": state}), 400
+
+    transcoding = sum(1 for x in added if x.get("status") == "transcoding")
+    msg = f"{len(added)} Datei(en) zur Playlist hinzugefuegt."
+    if transcoding:
+        msg += f" ({transcoding} Video(s) werden im Hintergrund nach H.264/MP4 konvertiert.)"
+    return jsonify({"ok": True, "added": added, "errors": errors, "message": msg, "video": state})
+
+
+@app.route("/api/video/playlist", methods=["PUT"])
+def api_video_playlist_put():
+    payload = request.get_json(silent=True) or {}
+    cfg = load_config()
+    vid = cfg.setdefault("apps", {}).setdefault("video", copy.deepcopy(DEFAULT_CONFIG["apps"]["video"]))
+
+    # Wiedergabe-Optionen uebernehmen, falls uebergeben
+    for bkey in ("muted", "shuffle", "auto_transcode"):
+        if bkey in payload:
+            vid[bkey] = bool(payload[bkey])
+    if "fit" in payload and str(payload["fit"]).lower() in VALID_VIDEO_FITS:
+        vid["fit"] = str(payload["fit"]).lower()
+    if "transition" in payload and str(payload["transition"]).lower() in VALID_VIDEO_TRANSITIONS:
+        vid["transition"] = str(payload["transition"]).lower()
+    if "image_duration_sec" in payload:
+        try:
+            vid["image_duration_sec"] = max(2, min(600, int(payload["image_duration_sec"])))
+        except (TypeError, ValueError):
+            pass
+
+    # Playlist-Reihenfolge, Aktiv-Schalter & Titel aktualisieren (nur bekannte IDs behalten)
+    if isinstance(payload.get("playlist"), list):
+        by_id = {str(it.get("id")): it for it in (vid.get("playlist") or []) if isinstance(it, dict) and it.get("id")}
+        new_list: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for entry in payload["playlist"]:
+            if not isinstance(entry, dict):
+                continue
+            iid = str(entry.get("id") or "")
+            if iid in by_id and iid not in seen:
+                seen.add(iid)
+                cur = copy.deepcopy(by_id[iid])
+                if "enabled" in entry:
+                    cur["enabled"] = bool(entry["enabled"])
+                if isinstance(entry.get("title"), str) and entry["title"].strip():
+                    cur["title"] = entry["title"].strip()[:120]
+                new_list.append(cur)
+        # Falls im Hintergrund neue Items dazugekommen sind, ans Ende anhaengen
+        for iid, cur in by_id.items():
+            if iid not in seen:
+                new_list.append(cur)
+        vid["playlist"] = new_list
+
+    try:
+        save_config_atomic(cfg)
+    except OSError as exc:
+        return jsonify({"ok": False, "message": f"Konnte Playlist nicht speichern: {exc}"}), 500
+
+    video_manager.bump_revision()
+    return jsonify({"ok": True, "message": "Playlist aktualisiert (wird live uebernommen).", "video": video_manager.get_state(cfg)})
+
+
+@app.route("/api/video/item/<item_id>", methods=["DELETE"])
+def api_video_item_delete(item_id: str):
+    cfg = load_config()
+    vid = cfg.setdefault("apps", {}).setdefault("video", copy.deepcopy(DEFAULT_CONFIG["apps"]["video"]))
+    playlist = vid.get("playlist") or []
+    target_item = next((it for it in playlist if str(it.get("id")) == item_id), None)
+    if not target_item:
+        return jsonify({"ok": False, "message": "Playlist-Eintrag nicht gefunden."}), 404
+
+    vid["playlist"] = [it for it in playlist if str(it.get("id")) != item_id]
+    fname = os.path.basename(str(target_item.get("filename") or ""))
+    if fname:
+        mdir = video_manager.get_media_dir(cfg)
+        try:
+            (mdir / fname).unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    try:
+        save_config_atomic(cfg)
+    except OSError as exc:
+        return jsonify({"ok": False, "message": f"Konnte Konfiguration nicht speichern: {exc}"}), 500
+
+    video_manager.bump_revision()
+    return jsonify(
+        {
+            "ok": True,
+            "message": f"'{target_item.get('title') or fname}' wurde entfernt.",
+            "video": video_manager.get_state(cfg),
+        }
+    )
+
+
+@app.route("/api/video/control", methods=["POST"])
+def api_video_control():
+    payload = request.get_json(silent=True) or {}
+    action = str(payload.get("action") or "").strip().lower()
+    if action not in ("next", "prev", "restart"):
+        return jsonify({"ok": False, "message": "Ungueltige Aktion (erlaubt: next, prev, restart)."}), 400
+    cmd = video_manager.send_control(action)
+    labels = {
+        "next": "Springe zum naechsten Clip...",
+        "prev": "Springe zum vorherigen Clip...",
+        "restart": "Starte Playlist von vorne...",
+    }
+    return jsonify({"ok": True, "message": labels[action], **cmd})
+
+
+@app.route("/api/video/player-state", methods=["POST"])
+def api_video_player_state():
+    payload = request.get_json(silent=True) or {}
+    video_manager.update_player_state(payload)
+    return jsonify({"ok": True})
 
 
 @app.route("/test-audio", methods=["POST"])

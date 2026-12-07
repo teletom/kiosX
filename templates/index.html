@@ -421,6 +421,97 @@
       padding: 1.5rem 1rem;
     }
 
+    /* Video / Playlist Upload & Sortierliste */
+    .video-dropzone {
+      border: 2px dashed var(--pico-muted-border-color, #94a3b8);
+      border-radius: 0.65rem;
+      padding: 1.15rem 1rem;
+      text-align: center;
+      background: var(--pico-card-sectioning-background-color, rgba(148, 163, 184, 0.08));
+      cursor: pointer;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+      margin-bottom: 0.85rem;
+    }
+
+    .video-dropzone.dragover {
+      border-color: var(--kiosx-accent);
+      background: rgba(37, 99, 235, 0.09);
+    }
+
+    .video-progress-wrap {
+      margin-bottom: 0.85rem;
+    }
+
+    .video-progress-wrap progress {
+      width: 100%;
+      margin-bottom: 0.25rem;
+    }
+
+    .playlist-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      margin-top: 0.6rem;
+    }
+
+    .playlist-item {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.55rem 0.75rem;
+      padding: 0.6rem 0.8rem;
+      border-radius: 0.55rem;
+      border: 1px solid var(--pico-muted-border-color, #d1d5db);
+      background: var(--pico-card-background-color, #ffffff);
+    }
+
+    .playlist-item.is-disabled {
+      opacity: 0.55;
+    }
+
+    .playlist-item.is-playing {
+      border-color: var(--kiosx-accent);
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
+    }
+
+    .playlist-meta {
+      flex: 1 1 200px;
+      min-width: 0;
+    }
+
+    .playlist-title {
+      font-weight: 700;
+      font-size: 0.92rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .playlist-sub {
+      font-size: 0.78rem;
+      opacity: 0.78;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem 0.65rem;
+      margin-top: 0.15rem;
+    }
+
+    .playlist-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.32rem;
+      flex-wrap: wrap;
+    }
+
+    .playlist-actions button,
+    .playlist-actions a[role="button"] {
+      width: auto;
+      margin: 0;
+      padding: 0.26rem 0.55rem;
+      font-size: 0.8rem;
+      line-height: 1.25;
+    }
+
     .inline-input-group {
       display: flex;
       gap: 0.5rem;
@@ -733,7 +824,7 @@
         <h1>kiosX</h1>
         <span class="id-pill" id="header-device-id" title="Kiosk-ID">{{ config.device_id }}</span>
         <span class="mode-pill" id="header-mode-pill">
-          {{ 'Party-Jukebox' if config.mode == 'jukebox' else 'Webseite' }}
+          {{ 'Party-Jukebox' if config.mode == 'jukebox' else ('Video / Playlist' if config.mode == 'video' else 'Webseite') }}
         </span>
         <span class="badge" id="header-version" title="Installierte kiosX-Version (Commit {{ hardware.system.commit }})">
           v{{ hardware.system.version }}
@@ -814,7 +905,18 @@
                   {{ 'Läuft' if jukebox_status.running else ('Installiert' if jukebox_status.installed else 'Nicht installiert') }}
                 </span>
               </div>
-              <small>Lokale Offline-Party-Jukebox (Port {{ config.apps.jukebox.port }}) mit Touch-Kiosk &amp; G&auml;ste-QR-Remote. Beim Wechsel zur&uuml;ck zu Webseite wird sie automatisch gestoppt.</small>
+              <small>Lokale Offline-Party-Jukebox (Port {{ config.apps.jukebox.port }}) mit Touch-Kiosk &amp; G&auml;ste-QR-Remote. Beim Wechsel weg wird sie automatisch gestoppt.</small>
+            </div>
+
+            <div class="mode-card {{ 'selected' if config.mode == 'video' }}" data-select-mode="video" tabindex="0">
+              <div class="mode-card-head">
+                <span class="mode-card-title">Video / Playlist</span>
+                <span class="badge" id="mode-card-video-badge">
+                  <span class="dot {{ 'ok' if video_state.active_ready > 0 else 'warn' }}"></span>
+                  {{ video_state.active_ready }} Clip(s)
+                </span>
+              </div>
+              <small>Lokale Videos &amp; Bilder hochladen und endlos im Vollbild-Kiosk abspielen (Dauerschleife, Crossfade, Standby-Pause).</small>
             </div>
           </div>
 
@@ -951,6 +1053,81 @@
               <strong id="jb-install-status-label" style="font-size: 0.9rem;">Installation l&auml;uft...</strong>
               <pre class="log-console" id="jb-install-console"></pre>
             </div>
+          </div>
+
+          <!-- Video / Playlist Einstellungen, Upload & Live-Steuerung -->
+          <div id="mode-panel-video" {% if config.mode != 'video' %}hidden{% endif %}>
+            <div class="net-strip" id="video-status-strip" style="justify-content: space-between; align-items: center;">
+              <div style="display: flex; flex-wrap: wrap; gap: 0.45rem 1rem; align-items: center;">
+                <span id="video-now-playing"><strong>Player:</strong> <code id="video-now-playing-val">Bereit</code></span>
+                <span><strong>Ordner:</strong> <code id="video-dir-val">{{ video_state.media_dir }}</code></span>
+                <span><strong>Speicher:</strong> <code id="video-disk-val">{{ video_state.disk.free_gb }} GB frei ({{ video_state.disk.media_mb }} MB genutzt)</code></span>
+              </div>
+              <a href="/video-player" target="_blank" rel="noopener" role="button" class="outline secondary" style="width: auto; margin: 0; padding: 0.28rem 0.7rem; font-size: 0.8rem;">
+                Player im Tab &ouml;ffnen &nearr;
+              </a>
+            </div>
+
+            <div class="grid">
+              <label for="video-fit">
+                Bild-Skalierung
+                <select id="video-fit">
+                  <option value="contain" {{ 'selected' if config.apps.video.fit == 'contain' }}>Einpassen (vollst&auml;ndig, keine Beschneidung)</option>
+                  <option value="cover" {{ 'selected' if config.apps.video.fit == 'cover' }}>Bildschirmf&uuml;llend (randlos zuschneiden)</option>
+                </select>
+              </label>
+
+              <label for="video-transition">
+                &Uuml;bergang zwischen Clips
+                <select id="video-transition">
+                  <option value="fade" {{ 'selected' if config.apps.video.transition == 'fade' }}>Sanftes &Uuml;berblenden (Fade)</option>
+                  <option value="none" {{ 'selected' if config.apps.video.transition == 'none' }}>Harter Schnitt</option>
+                </select>
+              </label>
+
+              <label for="video-image-duration">
+                Bild-Anzeigedauer (Sekunden)
+                <input type="number" id="video-image-duration" min="2" max="600" value="{{ config.apps.video.image_duration_sec }}">
+              </label>
+            </div>
+
+            <div class="row-actions" style="margin-top: 0; margin-bottom: 0.85rem;">
+              <label style="margin: 0; display: inline-flex; align-items: center; gap: 0.45rem;">
+                <input type="checkbox" id="video-muted" role="switch" style="margin: 0;" {{ 'checked' if config.apps.video.muted }}>
+                Stumm abspielen (Muted)
+              </label>
+              <label style="margin: 0; display: inline-flex; align-items: center; gap: 0.45rem;">
+                <input type="checkbox" id="video-shuffle" role="switch" style="margin: 0;" {{ 'checked' if config.apps.video.shuffle }}>
+                Zufallswiedergabe (Shuffle)
+              </label>
+              <label style="margin: 0; display: inline-flex; align-items: center; gap: 0.45rem;" title="Konvertiert z. B. iPhone-HEVC (.mov), AVI oder MKV im Hintergrund nach H.264/MP4">
+                <input type="checkbox" id="video-auto-transcode" role="switch" style="margin: 0;" {{ 'checked' if config.apps.video.auto_transcode }}>
+                Auto-Konvertierung (H.264/MP4)
+              </label>
+            </div>
+
+            <!-- Upload-Dropzone -->
+            <div class="video-dropzone" id="video-dropzone" tabindex="0">
+              <input type="file" id="video-file-input" multiple accept=".mp4,.m4v,.webm,.mov,.mkv,.avi,.ogv,.jpg,.jpeg,.png,.webp,video/*,image/*" hidden>
+              <div style="font-weight: 700; margin-bottom: 0.25rem;">Videos oder Bilder hierher ziehen oder klicken zum Hochladen</div>
+              <small style="opacity: 0.78;">Unterst&uuml;tzt: MP4, WebM, MOV, MKV, AVI sowie JPG, PNG, WebP (auch mehrere Dateien gleichzeitig, max. 2&nbsp;GB)</small>
+            </div>
+
+            <div class="video-progress-wrap" id="video-progress-wrap" hidden>
+              <progress id="video-progress-bar" value="0" max="100"></progress>
+              <small id="video-progress-label">Lade hoch...</small>
+            </div>
+
+            <!-- Live-Steuerung -->
+            <div class="row-actions" style="margin-top: 0; margin-bottom: 0.5rem;">
+              <strong style="font-size: 0.9rem;">Playlist-Steuerung:</strong>
+              <button type="button" id="btn-vid-prev" class="secondary outline" style="padding: 0.35rem 0.75rem; font-size: 0.85rem;">&laquo; Zur&uuml;ck</button>
+              <button type="button" id="btn-vid-next" class="secondary outline" style="padding: 0.35rem 0.75rem; font-size: 0.85rem;">N&auml;chster &raquo;</button>
+              <button type="button" id="btn-vid-restart" class="secondary outline" style="padding: 0.35rem 0.75rem; font-size: 0.85rem;">Von vorne</button>
+              <button type="button" id="btn-vid-refresh" class="secondary outline" style="padding: 0.35rem 0.75rem; font-size: 0.85rem;">Liste aktualisieren</button>
+            </div>
+
+            <div class="playlist-list" id="video-playlist-list"></div>
           </div>
         </article>
 
@@ -1595,6 +1772,7 @@
     let currentHardware = {{ hardware | tojson }};
     let currentJukebox = {{ jukebox_status | tojson }};
     let currentTailscale = {{ tailscale_status | tojson }};
+    let currentVideo = {{ video_state | tojson }};
     const SCHEDULE_PRESETS = {{ schedule_presets | tojson }};
 
     const DAY_DEFS = [
@@ -1749,7 +1927,10 @@
       });
       $("mode-panel-website").hidden = mode !== "website";
       $("mode-panel-jukebox").hidden = mode !== "jukebox";
-      $("header-mode-pill").textContent = mode === "jukebox" ? "Party-Jukebox" : "Webseite";
+      $("mode-panel-video").hidden = mode !== "video";
+      const modeNames = { website: "Webseite", jukebox: "Party-Jukebox", video: "Video / Playlist" };
+      $("header-mode-pill").textContent = modeNames[mode] || "Webseite";
+      if (mode === "video") refreshVideoState(false);
     }
 
     document.querySelectorAll(".mode-card").forEach((card) => {
@@ -1908,6 +2089,347 @@
     if (currentJukebox && currentJukebox.install_state === "running") {
       pollJukeboxInstall();
     }
+
+    // -------------------------------------------------------------------------
+    // Video / Playlist Verwaltung (Upload mit Fortschritt, Sortieren, Live-Sync)
+    // -------------------------------------------------------------------------
+    let videoPollTimer = null;
+
+    function formatDuration(sec) {
+      const s = Math.round(Number(sec) || 0);
+      if (s <= 0) return "";
+      const mins = Math.floor(s / 60);
+      const rem = s % 60;
+      return `${mins}:${String(rem).padStart(2, "0")}`;
+    }
+
+    function formatBytes(b) {
+      const n = Number(b) || 0;
+      if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
+      return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+    }
+
+    function syncVideoTranscodePoll(vid) {
+      const needPoll = Boolean(vid && (vid.transcoding_count || 0) > 0);
+      if (needPoll && !videoPollTimer) {
+        videoPollTimer = setInterval(() => refreshVideoState(false), 3000);
+      } else if (!needPoll && videoPollTimer) {
+        clearInterval(videoPollTimer);
+        videoPollTimer = null;
+      }
+    }
+
+    function renderVideoState(vid) {
+      if (!vid) return;
+      currentVideo = vid;
+
+      const activeReady = Number(vid.active_ready || 0);
+      const transcoding = Number(vid.transcoding_count || 0);
+      const cardBadge = $("mode-card-video-badge");
+      if (cardBadge) {
+        const dotCls = activeReady > 0 ? "ok" : "warn";
+        const extra = transcoding > 0 ? ` (${transcoding} konv.)` : "";
+        cardBadge.innerHTML = `<span class="dot ${dotCls}"></span>${activeReady} Clip(s)${extra}`;
+      }
+
+      if ($("video-dir-val")) $("video-dir-val").textContent = vid.media_dir || "/srv/videos";
+      if ($("video-disk-val") && vid.disk) {
+        $("video-disk-val").textContent = `${vid.disk.free_gb} GB frei (${vid.disk.media_mb} MB genutzt)`;
+      }
+
+      const ps = vid.player_state || {};
+      const npEl = $("video-now-playing-val");
+      if (npEl) {
+        if (ps.live && ps.standby) npEl.textContent = "Pausiert (Standby)";
+        else if (ps.live && ps.title) npEl.textContent = `Läuft (${ps.index + 1}/${ps.total}): ${ps.title}`;
+        else if (activeReady > 0) npEl.textContent = `${activeReady} Clip(s) bereit`;
+        else npEl.textContent = "Leer";
+      }
+
+      const listEl = $("video-playlist-list");
+      if (!listEl) return;
+      listEl.innerHTML = "";
+      const items = vid.playlist || [];
+
+      if (!items.length) {
+        const empty = document.createElement("div");
+        empty.className = "hw-alert";
+        empty.style.margin = "0";
+        empty.textContent = "Noch keine Videos oder Bilder hochgeladen. Ziehe einfach Dateien in das Upload-Feld oben.";
+        listEl.appendChild(empty);
+        syncVideoTranscodePoll(vid);
+        return;
+      }
+
+      items.forEach((item, idx) => {
+        const row = document.createElement("div");
+        const isPlaying = Boolean(ps.live && ps.item_id && ps.item_id === item.id);
+        row.className = `playlist-item${item.enabled ? "" : " is-disabled"}${isPlaying ? " is-playing" : ""}`;
+
+        // Aktiv-Schalter
+        const toggle = document.createElement("input");
+        toggle.type = "checkbox";
+        toggle.role = "switch";
+        toggle.checked = Boolean(item.enabled);
+        toggle.title = "Eintrag in der Dauerschleife aktivieren/pausieren";
+        toggle.style.margin = "0";
+        toggle.addEventListener("change", () => {
+          item.enabled = toggle.checked;
+          saveVideoPlaylist();
+        });
+        row.appendChild(toggle);
+
+        // Titel & Metadaten
+        const meta = document.createElement("div");
+        meta.className = "playlist-meta";
+
+        const titleEl = document.createElement("div");
+        titleEl.className = "playlist-title";
+        titleEl.textContent = `${idx + 1}. ${item.title || item.filename}`;
+        meta.appendChild(titleEl);
+
+        const sub = document.createElement("div");
+        sub.className = "playlist-sub";
+        const parts = [item.type === "image" ? "Bild" : "Video"];
+        if (item.duration_sec > 0) parts.push(formatDuration(item.duration_sec));
+        if (item.resolution) parts.push(item.resolution);
+        if (item.size_bytes > 0) parts.push(formatBytes(item.size_bytes));
+        if (item.codec) parts.push(item.codec.toUpperCase());
+
+        parts.forEach((txt) => {
+          const sp = document.createElement("span");
+          sp.textContent = txt;
+          sub.appendChild(sp);
+        });
+
+        const stBadge = document.createElement("span");
+        stBadge.style.fontWeight = "700";
+        if (item.status === "transcoding") {
+          stBadge.textContent = "⏳ Konvertiere nach H.264...";
+          stBadge.style.color = "var(--kiosx-warn)";
+        } else if (item.status === "error" || item.status === "missing") {
+          stBadge.textContent = item.status === "missing" ? "⚠ Datei fehlt" : `⚠ ${item.error || "Fehler"}`;
+          stBadge.style.color = "var(--kiosx-err)";
+        } else if (isPlaying) {
+          stBadge.textContent = "▶ Läuft gerade";
+          stBadge.style.color = "var(--kiosx-accent)";
+        }
+        if (stBadge.textContent) sub.appendChild(stBadge);
+        meta.appendChild(sub);
+        row.appendChild(meta);
+
+        // Aktions-Buttons (Hoch, Runter, Vorschau, Loeschen)
+        const actions = document.createElement("div");
+        actions.className = "playlist-actions";
+
+        const btnUp = document.createElement("button");
+        btnUp.type = "button";
+        btnUp.className = "outline secondary";
+        btnUp.textContent = "▲";
+        btnUp.title = "Nach oben";
+        btnUp.disabled = idx === 0;
+        btnUp.addEventListener("click", () => {
+          if (idx <= 0) return;
+          [items[idx - 1], items[idx]] = [items[idx], items[idx - 1]];
+          saveVideoPlaylist();
+        });
+        actions.appendChild(btnUp);
+
+        const btnDown = document.createElement("button");
+        btnDown.type = "button";
+        btnDown.className = "outline secondary";
+        btnDown.textContent = "▼";
+        btnDown.title = "Nach unten";
+        btnDown.disabled = idx === items.length - 1;
+        btnDown.addEventListener("click", () => {
+          if (idx >= items.length - 1) return;
+          [items[idx], items[idx + 1]] = [items[idx + 1], items[idx]];
+          saveVideoPlaylist();
+        });
+        actions.appendChild(btnDown);
+
+        if (item.url && item.exists && item.status === "ready") {
+          const prevLink = document.createElement("a");
+          prevLink.href = item.url;
+          prevLink.target = "_blank";
+          prevLink.rel = "noopener";
+          prevLink.setAttribute("role", "button");
+          prevLink.className = "outline secondary";
+          prevLink.textContent = "Vorschau";
+          actions.appendChild(prevLink);
+        }
+
+        const btnDel = document.createElement("button");
+        btnDel.type = "button";
+        btnDel.className = "outline btn-danger";
+        btnDel.textContent = "Löschen";
+        btnDel.addEventListener("click", async () => {
+          if (!window.confirm(`"${item.title || item.filename}" wirklich aus der Playlist und vom Speicher löschen?`)) return;
+          setBusy(btnDel, true, "...");
+          try {
+            const res = await fetch(`/api/video/item/${encodeURIComponent(item.id)}`, { method: "DELETE" });
+            const data = await res.json();
+            if (data.video) renderVideoState(data.video);
+            showToast(data.message || "Eintrag gelöscht.", res.ok && data.ok ? "success" : "error");
+          } catch (err) {
+            showToast(`Löschen fehlgeschlagen: ${err.message}`, "error");
+          }
+        });
+        actions.appendChild(btnDel);
+
+        row.appendChild(actions);
+        listEl.appendChild(row);
+      });
+
+      syncVideoTranscodePoll(vid);
+    }
+
+    async function refreshVideoState(showFeedback = false) {
+      try {
+        const res = await fetch("/api/video/playlist", { cache: "no-store" });
+        const data = await res.json();
+        if (res.ok && data.ok && data.video) {
+          renderVideoState(data.video);
+          if (showFeedback) showToast("Playlist aktualisiert.", "info");
+        }
+      } catch (err) {
+        if (showFeedback) showToast(`Fehler beim Laden der Playlist: ${err.message}`, "error");
+      }
+    }
+
+    function readVideoSettingsPayload() {
+      return {
+        fit: $("video-fit").value,
+        transition: $("video-transition").value,
+        image_duration_sec: parseInt($("video-image-duration").value, 10) || 10,
+        muted: $("video-muted").checked,
+        shuffle: $("video-shuffle").checked,
+        auto_transcode: $("video-auto-transcode").checked,
+      };
+    }
+
+    async function saveVideoPlaylist(showFeedback = false) {
+      const items = (currentVideo && currentVideo.playlist) || [];
+      const body = {
+        ...readVideoSettingsPayload(),
+        playlist: items.map((it) => ({ id: it.id, enabled: Boolean(it.enabled), title: it.title })),
+      };
+      try {
+        const res = await fetch("/api/video/playlist", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        const data = await res.json();
+        if (data.video) renderVideoState(data.video);
+        if (!res.ok || !data.ok) {
+          showToast(data.message || "Playlist konnte nicht gespeichert werden.", "error");
+        } else if (showFeedback) {
+          showToast(data.message || "Playlist aktualisiert.", "success");
+        }
+      } catch (err) {
+        showToast(`Netzwerkfehler beim Speichern der Playlist: ${err.message}`, "error");
+      }
+    }
+
+    function uploadVideoFiles(fileList) {
+      const files = Array.from(fileList || []);
+      if (!files.length) return;
+
+      const wrap = $("video-progress-wrap");
+      const bar = $("video-progress-bar");
+      const lbl = $("video-progress-label");
+      wrap.hidden = false;
+      bar.value = 0;
+      lbl.textContent = `Lade ${files.length} Datei(en) hoch (0 %)...`;
+
+      const fd = new FormData();
+      files.forEach((f) => fd.append("files", f));
+
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", "/api/video/upload");
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable) {
+          const pct = Math.min(100, Math.round((ev.loaded / ev.total) * 100));
+          bar.value = pct;
+          lbl.textContent = pct < 100
+            ? `Lade ${files.length} Datei(en) hoch (${pct} %)...`
+            : "Analysiere Medien (ffprobe)...";
+        }
+      };
+      xhr.onload = () => {
+        wrap.hidden = true;
+        $("video-file-input").value = "";
+        let data = {};
+        try { data = JSON.parse(xhr.responseText || "{}"); } catch (_) {}
+        if (data.video) renderVideoState(data.video);
+        if (xhr.status >= 200 && xhr.status < 300 && data.ok) {
+          const warnTxt = (data.errors || []).join("\n");
+          showToast(data.message || "Upload abgeschlossen.", warnTxt ? "warning" : "success", warnTxt);
+        } else {
+          showToast(data.message || `Upload fehlgeschlagen (HTTP ${xhr.status}).`, "error", (data.errors || []).join("\n"));
+        }
+      };
+      xhr.onerror = () => {
+        wrap.hidden = true;
+        $("video-file-input").value = "";
+        showToast("Netzwerkfehler beim Hochladen.", "error");
+      };
+      xhr.send(fd);
+    }
+
+    const dropzone = $("video-dropzone");
+    const fileInput = $("video-file-input");
+    if (dropzone && fileInput) {
+      dropzone.addEventListener("click", () => fileInput.click());
+      dropzone.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.click(); }
+      });
+      fileInput.addEventListener("change", () => uploadVideoFiles(fileInput.files));
+      ["dragenter", "dragover"].forEach((evName) => {
+        dropzone.addEventListener(evName, (e) => {
+          e.preventDefault();
+          dropzone.classList.add("dragover");
+        });
+      });
+      ["dragleave", "drop"].forEach((evName) => {
+        dropzone.addEventListener(evName, (e) => {
+          e.preventDefault();
+          dropzone.classList.remove("dragover");
+        });
+      });
+      dropzone.addEventListener("drop", (e) => {
+        if (e.dataTransfer && e.dataTransfer.files) uploadVideoFiles(e.dataTransfer.files);
+      });
+    }
+
+    ["video-fit", "video-transition", "video-image-duration", "video-muted", "video-shuffle", "video-auto-transcode"].forEach((id) => {
+      const el = $(id);
+      if (el) el.addEventListener("change", () => saveVideoPlaylist(true));
+    });
+
+    async function sendVideoControl(action, btn) {
+      setBusy(btn, true);
+      try {
+        const res = await fetch("/api/video/control", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action }),
+        });
+        const data = await res.json();
+        showToast(data.message || "Befehl gesendet.", res.ok && data.ok ? "info" : "error");
+        setTimeout(() => refreshVideoState(false), 1200);
+      } catch (err) {
+        showToast(`Steuerungsfehler: ${err.message}`, "error");
+      } finally {
+        setBusy(btn, false);
+      }
+    }
+
+    $("btn-vid-prev").addEventListener("click", (e) => sendVideoControl("prev", e.currentTarget));
+    $("btn-vid-next").addEventListener("click", (e) => sendVideoControl("next", e.currentTarget));
+    $("btn-vid-restart").addEventListener("click", (e) => sendVideoControl("restart", e.currentTarget));
+    $("btn-vid-refresh").addEventListener("click", () => refreshVideoState(true));
 
     // -------------------------------------------------------------------------
     // Zeitplan-Editor (Inhouse, Messe, Eigener Zeitplan, 24h-Format HH:MM)
@@ -2390,6 +2912,7 @@
       initScheduleUI();
       renderJukeboxStatus(currentJukebox);
       renderTailscaleStatus(currentTailscale);
+      renderVideoState(currentVideo);
       updateStatusBadges();
       refreshSectionSummaries();
       restoreOpenSections();
@@ -2445,6 +2968,10 @@
             music_dir: $("jb-music-dir").value.trim() || "/srv/musik",
             port: parseInt($("jb-port").value, 10) || 8000,
           },
+          video: {
+            media_dir: (currentVideo && currentVideo.media_dir) || "/srv/videos",
+            ...readVideoSettingsPayload(),
+          },
         },
         display: {
           primary_output: $("primary-output").value,
@@ -2498,6 +3025,7 @@
             if (data.info.schedule_status) updateScheduleStatusUI(data.info.schedule_status);
           }
           if (data.jukebox) renderJukeboxStatus(data.jukebox);
+          if (data.video) renderVideoState(data.video);
           $("lan-pin").value = "";
           refreshSectionSummaries();
           const warnText = (data.warnings || []).join("\n");

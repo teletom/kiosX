@@ -48,4 +48,7 @@ Diese Datei wird von Antigravity beim Oeffnen des Workspaces `/opt/kiosX` automa
   - Standard-Musikordner ist `/srv/musik` (`<user>:<user>`, `0775`).
   - Beim Wechsel `jukebox -> website` wird `party-jukebox` automatisch gestoppt; beim Wechsel `website -> jukebox` gestartet und der Browser neu geladen.
   - Beim Klonen nach `/opt/...` legt `root` das Zielverzeichnis an und setzt `chown`, loescht es aber **nicht** mit `rmdir` vor `git clone` (sonst `Permission denied` in `/opt`).
+- **Video / Playlist (`/srv/videos`):**
+  - 3. Kiosk-Modus (`mode: "video"`) spielt lokale Videos & Bilder ueber `/video-player` in Dauerschleife ab (HTTP Range `206`, Double-Buffering, Standby-Pause, optionale `ffmpeg` H.264-Konvertierung).
+  - In `POST /save` muss eine bestehende `apps.video.playlist` erhalten bleiben, wenn das Formular `playlist` nicht explizit mitschickt.
 - **Image-Klonen:** Fuer geklonte Mini-PCs steht `sudo kiosx prepare-clone` bereit (bereinigt `machine-id`, SSH-Hostkeys inkl. First-Boot-Service, Tailscale-State, `device_id`, `.flask_secret` und Browser-Profile).

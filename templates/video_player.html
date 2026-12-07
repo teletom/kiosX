@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>kiosX Video-Player</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: #000000;
+      color: #e2e8f0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      cursor: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .stage {
+      position: fixed;
+      inset: 0;
+      background: #000000;
+      overflow: hidden;
+    }
+
+    .media-layer {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      background: #000000;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .stage.fade .media-layer {
+      transition: opacity 0.45s ease;
+    }
+
+    .stage.fit-cover .media-layer {
+      object-fit: cover;
+    }
+
+    .media-layer.visible {
+      opacity: 1;
+      z-index: 2;
+    }
+
+    .empty-screen {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 2rem;
+      background: radial-gradient(circle at center, #0f172a 0%, #020617 75%);
+      z-index: 5;
+      cursor: default;
+    }
+
+    .empty-screen[hidden] {
+      display: none !important;
+    }
+
+    .empty-card {
+      max-width: 560px;
+      padding: 2rem 2.25rem;
+      border-radius: 1rem;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+    }
+
+    .empty-card h1 {
+      margin: 0 0 0.65rem;
+      font-size: 1.6rem;
+      font-weight: 800;
+      color: #f8fafc;
+    }
+
+    .empty-card p {
+      margin: 0 0 1rem;
+      color: #cbd5e1;
+      font-size: 1rem;
+      line-height: 1.5;
+    }
+
+    .pill {
+      display: inline-block;
+      padding: 0.35rem 0.85rem;
+      border-radius: 999px;
+      background: #1d4ed8;
+      color: #ffffff;
+      font-weight: 700;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      letter-spacing: 0.08em;
+      margin-bottom: 0.85rem;
+    }
+
+    .url-box {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.92rem;
+      padding: 0.55rem 0.9rem;
+      border-radius: 0.55rem;
+      background: rgba(2, 6, 23, 0.75);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      color: #38bdf8;
+      word-break: break-all;
+    }
+  </style>
+</head>
+<body>
+  <div class="stage {{ 'fade' if video_state.transition == 'fade' else '' }} {{ 'fit-cover' if video_state.fit == 'cover' else '' }}" id="stage">
+    <video id="vid-a" class="media-layer" playsinline preload="auto"></video>
+    <video id="vid-b" class="media-layer" playsinline preload="auto"></video>
+    <img id="img-stage" class="media-layer" alt="">
+  </div>
+
+  <div class="empty-screen" id="empty-screen" hidden>
+    <div class="empty-card">
+      <div class="pill">kiosX &middot; {{ info.device_id }}</div>
+      <h1 id="empty-title">Noch keine Medien in der Playlist</h1>
+      <p id="empty-desc">
+        Lade im <strong>kiosX Web-UI</strong> (Tab <em>Kiosk-Modus &amp; Apps &rarr; Video / Playlist</em>) Videos oder Bilder hoch &ndash; die Dauerschleife startet danach automatisch.
+      </p>
+      <div class="url-box">{{ info.config_url }}</div>
+    </div>
+  </div>
+
+  <script>
+    const INITIAL_STATE = {{ video_state | tojson }};
+    const stage = document.getElementById("stage");
+    const vidA = document.getElementById("vid-a");
+    const vidB = document.getElementById("vid-b");
+    const imgStage = document.getElementById("img-stage");
+    const emptyScreen = document.getElementById("empty-screen");
+    const emptyTitle = document.getElementById("empty-title");
+    const emptyDesc = document.getElementById("empty-desc");
+
+    let state = INITIAL_STATE || {};
+    let queue = [];
+    let currentIdx = -1;
+    let activeVideoSlot = "a"; // "a" | "b"
+    let activeLayer = null;    // vidA | vidB | imgStage
+    let imageTimer = null;
+    let skipTimer = null;
+    let lastRevision = state.revision || 0;
+    let lastCmdSeq = state.cmd_seq || 0;
+    let inStandby = false;
+    let playbackSignature = "";
+
+    function getActiveVideo() {
+      return activeVideoSlot === "a" ? vidA : vidB;
+    }
+
+    function getNextVideo() {
+      return activeVideoSlot === "a" ? vidB : vidA;
+    }
+
+    function applyVisualSettings() {
+      stage.classList.toggle("fade", state.transition === "fade");
+      stage.classList.toggle("fit-cover", state.fit === "cover");
+      vidA.muted = Boolean(state.muted);
+      vidB.muted = Boolean(state.muted);
+    }
+
+    function buildPlayableQueue(st) {
+      const items = (st.playlist || []).filter((it) => it.enabled && it.status === "ready" && it.exists && it.url);
+      if (st.shuffle && items.length > 1) {
+        const copy = items.slice();
+        for (let i = copy.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [copy[i], copy[j]] = [copy[j], copy[i]];
+        }
+        return copy;
+      }
+      return items;
+    }
+
+    function queueSignature(items) {
+      return items.map((it) => `${it.id}:${it.filename}:${it.type}`).join("|");
+    }
+
+    function clearTimers() {
+      if (imageTimer) { clearTimeout(imageTimer); imageTimer = null; }
+      if (skipTimer) { clearTimeout(skipTimer); skipTimer = null; }
+    }
+
+    function stopAllMedia() {
+      clearTimers();
+      [vidA, vidB].forEach((v) => {
+        v.onended = null;
+        v.onerror = null;
+        v.loop = false;
+        try { v.pause(); } catch (_) {}
+        v.classList.remove("visible");
+      });
+      imgStage.classList.remove("visible");
+      activeLayer = null;
+    }
+
+    function reportState(item, paused = false) {
+      fetch("/api/video/player-state", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          item_id: item ? item.id : "",
+          title: item ? (item.title || item.filename) : "",
+          index: item ? currentIdx : -1,
+          total: queue.length,
+          paused: Boolean(paused),
+          standby: Boolean(inStandby),
+        }),
+      }).catch(() => {});
+    }
+
+    function showEmptyMessage() {
+      stopAllMedia();
+      if ((state.transcoding_count || 0) > 0) {
+        emptyTitle.textContent = "Video wird optimiert...";
+        emptyDesc.textContent = "Ein hochgeladenes Video wird gerade fuer die Wiedergabe nach H.264/MP4 konvertiert. Die Wiedergabe startet sofort danach automatisch.";
+      } else {
+        emptyTitle.textContent = "Noch keine Medien in der Playlist";
+        emptyDesc.innerHTML = "Lade im <strong>kiosX Web-UI</strong> (Tab <em>Kiosk-Modus &amp; Apps &rarr; Video / Playlist</em>) Videos oder Bilder hoch &ndash; die Dauerschleife startet danach automatisch.";
+      }
+      emptyScreen.hidden = false;
+      reportState(null, true);
+    }
+
+    function preloadNextItem() {
+      if (queue.length < 2) return;
+      const nextIdx = (currentIdx + 1) % queue.length;
+      const nextItem = queue[nextIdx];
+      if (!nextItem || nextItem.type !== "video") return;
+      const nextVid = getNextVideo();
+      if (nextVid.dataset.itemId !== nextItem.id || nextVid.dataset.url !== nextItem.url) {
+        nextVid.dataset.itemId = nextItem.id;
+        nextVid.dataset.url = nextItem.url;
+        nextVid.src = nextItem.url;
+        nextVid.muted = Boolean(state.muted);
+        nextVid.loop = false;
+        try { nextVid.load(); } catch (_) {}
+      }
+    }
+
+    function setVisibleLayer(el) {
+      [vidA, vidB, imgStage].forEach((layer) => {
+        if (layer === el) layer.classList.add("visible");
+        else layer.classList.remove("visible");
+      });
+      activeLayer = el;
+    }
+
+    function scheduleSkip(delayMs = 1500) {
+      if (skipTimer) clearTimeout(skipTimer);
+      skipTimer = setTimeout(() => {
+        skipTimer = null;
+        if (!inStandby && queue.length > 0) playIndex((currentIdx + 1) % queue.length);
+      }, delayMs);
+    }
+
+    function playIndex(idx) {
+      clearTimers();
+      if (!queue.length) {
+        showEmptyMessage();
+        return;
+      }
+      emptyScreen.hidden = true;
+      currentIdx = ((idx % queue.length) + queue.length) % queue.length;
+      const item = queue[currentIdx];
+
+      if (inStandby) {
+        reportState(item, true);
+        return;
+      }
+
+      if (item.type === "image") {
+        // Laufende Videos pausieren
+        [vidA, vidB].forEach((v) => {
+          v.onended = null;
+          v.onerror = null;
+          try { v.pause(); } catch (_) {}
+        });
+
+        imgStage.onerror = () => scheduleSkip(1500);
+        imgStage.onload = () => {
+          setVisibleLayer(imgStage);
+          preloadNextItem();
+          reportState(item, false);
+          if (queue.length > 1) {
+            const ms = Math.max(2, Number(state.image_duration_sec || 10)) * 1000;
+            imageTimer = setTimeout(() => playIndex(currentIdx + 1), ms);
+          }
+        };
+        imgStage.src = item.url;
+        return;
+      }
+
+      // Video abspielen (Double-Buffering fuer nahtlosen Wechsel)
+      const prevVid = getActiveVideo();
+      let targetVid;
+      if (queue.length === 1) {
+        targetVid = prevVid;
+      } else {
+        const candidate = getNextVideo();
+        if (candidate.dataset.itemId === item.id && candidate.dataset.url === item.url) {
+          activeVideoSlot = activeVideoSlot === "a" ? "b" : "a";
+          targetVid = candidate;
+        } else {
+          activeVideoSlot = activeVideoSlot === "a" ? "b" : "a";
+          targetVid = getActiveVideo();
+        }
+      }
+
+      const otherVid = getNextVideo();
+      otherVid.onended = null;
+      otherVid.onerror = null;
+
+      if (targetVid.dataset.itemId !== item.id || targetVid.dataset.url !== item.url || !targetVid.src) {
+        targetVid.dataset.itemId = item.id;
+        targetVid.dataset.url = item.url;
+        targetVid.src = item.url;
+      } else {
+        try { targetVid.currentTime = 0; } catch (_) {}
+      }
+
+      targetVid.muted = Boolean(state.muted);
+      targetVid.loop = queue.length === 1;
+      targetVid.onended = () => {
+        if (queue.length > 1 && !inStandby) playIndex(currentIdx + 1);
+      };
+      targetVid.onerror = () => {
+        if (queue.length > 1) scheduleSkip(1500);
+        else scheduleSkip(4000);
+      };
+
+      const startPlayback = () => {
+        const p = targetVid.play();
+        if (p && typeof p.then === "function") {
+          p.then(() => {
+            setVisibleLayer(targetVid);
+            if (otherVid !== targetVid) {
+              setTimeout(() => { try { otherVid.pause(); } catch (_) {} }, 500);
+            }
+            preloadNextItem();
+            reportState(item, false);
+          }).catch(() => {
+            // Autoplay-Fallback: notfalls stumm starten, niemals haengenbleiben
+            targetVid.muted = true;
+            targetVid.play().then(() => {
+              setVisibleLayer(targetVid);
+              preloadNextItem();
+              reportState(item, false);
+            }).catch(() => scheduleSkip(2000));
+          });
+        } else {
+          setVisibleLayer(targetVid);
+          preloadNextItem();
+          reportState(item, false);
+        }
+      };
+
+      startPlayback();
+    }
+
+    function applyNewState(nextState, forceRestart = false) {
+      state = nextState || {};
+      applyVisualSettings();
+      const newQueue = buildPlayableQueue(state);
+      const newSig = queueSignature(newQueue);
+
+      if (forceRestart || newSig !== playbackSignature || (queue.length === 0 && newQueue.length > 0)) {
+        const currentId = queue[currentIdx] ? queue[currentIdx].id : "";
+        queue = newQueue;
+        playbackSignature = newSig;
+        if (!queue.length) {
+          showEmptyMessage();
+          return;
+        }
+        if (!forceRestart && currentId) {
+          const keepIdx = queue.findIndex((it) => it.id === currentId);
+          if (keepIdx !== -1 && activeLayer) {
+            currentIdx = keepIdx;
+            if (activeLayer === vidA || activeLayer === vidB) {
+              activeLayer.loop = queue.length === 1;
+              preloadNextItem();
+            }
+            reportState(queue[currentIdx], inStandby);
+            return;
+          }
+        }
+        playIndex(0);
+      } else {
+        // Nur Optionen (muted, fit, transition, image_duration_sec) live uebernommen
+        if (activeLayer === vidA || activeLayer === vidB) {
+          activeLayer.muted = Boolean(state.muted);
+        }
+      }
+    }
+
+    function handleRemoteCommand(action) {
+      if (!queue.length) return;
+      if (action === "next") playIndex(currentIdx + 1);
+      else if (action === "prev") playIndex(currentIdx - 1);
+      else if (action === "restart") playIndex(0);
+    }
+
+    async function pollPlaylist() {
+      try {
+        const res = await fetch("/api/video/playlist", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data || !data.ok || !data.video) return;
+        const v = data.video;
+
+        const revChanged = (v.revision || 0) !== lastRevision;
+        const cmdChanged = (v.cmd_seq || 0) !== lastCmdSeq;
+        if (revChanged) {
+          lastRevision = v.revision || 0;
+          applyNewState(v, false);
+        }
+        if (cmdChanged) {
+          lastCmdSeq = v.cmd_seq || 0;
+          handleRemoteCommand(v.cmd_action || "");
+        }
+      } catch (_) {}
+    }
+
+    async function pollStandby() {
+      try {
+        const res = await fetch("/api/info", { cache: "no-store" });
+        if (!res.ok) return;
+        const info = await res.json();
+        const nowStandby = Boolean(info && info.schedule_status && info.schedule_status.all_off);
+        if (nowStandby === inStandby) return;
+        inStandby = nowStandby;
+        if (inStandby) {
+          clearTimers();
+          try { vidA.pause(); } catch (_) {}
+          try { vidB.pause(); } catch (_) {}
+          reportState(queue[currentIdx] || null, true);
+        } else if (queue.length > 0) {
+          playIndex(Math.max(0, currentIdx));
+        }
+      } catch (_) {}
+    }
+
+    // Start
+    applyNewState(state, true);
+    setInterval(pollPlaylist, 4000);
+    setInterval(pollStandby, 10000);
+    setInterval(() => {
+      if (queue[currentIdx]) reportState(queue[currentIdx], inStandby);
+    }, 15000);
+  </script>
+</body>
+</html>

@@ -47,7 +47,7 @@ Systemstart (Ubuntu Server minimized)
 ### Repository (`/opt/kiosX`)
 ```text
 /opt/kiosX/
-├── VERSION                    # Semantische Versionsnummer (aktuell 2.3.3)
+├── VERSION                    # Semantische Versionsnummer (aktuell 2.4.0)
 ├── install.sh                 # Idempotentes Installations- & Update-Skript
 ├── kiosx                      # SSH-faehiges CLI-Tool (verlinkt als /usr/local/bin/kiosx)
 ├── kiosk-watchdog.sh          # Chromium-Watchdog-Schleife (POSIX sh, Modus- & Pause-Flag-faehig)
@@ -65,6 +65,7 @@ Systemstart (Ubuntu Server minimized)
 │   ├── index.html             # 4-Tab-Web-UI (Modus & Apps, Hardware, Zeitplan, System & Sicherheit, Touch-Tastatur)
 │   ├── login.html             # PIN-Login-Seite fuer LAN/WLAN-Zugriffe
 │   ├── splash.html            # Start-Anzeige mit Kiosk-ID, IP, mDNS, Tailscale & QR-Code
+│   ├── video_player.html      # Vollbild-HTML5-Loop-Player fuer Modus 'video' (Videos + Bilder, Crossfade, Standby-Pause)
 │   └── touch_test.html        # Vollbild-Touch-Ecken-Test mit Koordinatenanzeige
 ├── .gitignore
 └── README.md
@@ -83,6 +84,7 @@ Systemstart (Ubuntu Server minimized)
 | `/etc/sudoers.d/kiosx-updater` | `root:root` `0440` | Minimalrechte fuer Web-UI-Updates, Jukebox-Installer, Reboot & Shutdown (`visudo`-geprueft) |
 | `/opt/party-jukebox` | `<user>:<user>` | Optionale Party-Jukebox-App (per 1-Klick-Installer aus dem Web-UI eingerichtet) |
 | `/srv/musik` | `<user>:<user>` `0775` | Standard-Musikordner fuer Party-Jukebox (vom Installer mit Schreibrechten angelegt) |
+| `/srv/videos` | `<user>:<user>` `0775` | Standard-Medienordner fuer Modus `video` (hochgeladene Videos & Bilder) |
 | `/usr/local/bin/jukebox` | Symlink | Globales Jukebox-CLI → `/opt/party-jukebox/jukebox` (wenn installiert) |
 | `/etc/avahi/services/kiosx.service` | `root:root` `0644` | mDNS-Service-Ankuendigung (`_http._tcp`, TXT `id=<ID>`) |
 | `/usr/local/bin/kiosx` | Symlink | Globales CLI → `/opt/kiosX/kiosx` |
@@ -151,9 +153,10 @@ Die Datei wird von `app.py` ueber `NamedTemporaryFile` + `fsync` + `os.replace` 
 | Feld | Wertebereich / Beschreibung |
 |---|---|
 | `device_id` | 4-stelliger verwechslungssicherer Code (`23456789ABCDEFGHJKMNPQRSTVWXYZ`, ohne `0/O/1/I/L/U`), manuell 2–12 alphanumerische Zeichen |
-| `mode` | Aktiver Kiosk-Modus: `"website"` (Standard-URL) oder `"jukebox"` (Party-Jukebox auf `http://127.0.0.1:<port>/`) |
-| `url` | Ziel-URL fuer Modus `"website"` (`http://`, `https://` oder `file://`; bleibt bei Wechsel auf `"jukebox"` erhalten) |
+| `mode` | Aktiver Kiosk-Modus: `"website"` (Standard-URL), `"jukebox"` (`:8000/`) oder `"video"` (`/video-player` Dauerschleife) |
+| `url` | Ziel-URL fuer Modus `"website"` (`http://`, `https://` oder `file://`; bleibt bei Modus-Wechsel erhalten) |
 | `apps.jukebox` | Einstellungen fuer [`party-jukebox`](https://github.com/teletom/party-jukebox): `repo_url`, `install_dir` (`/opt/party-jukebox`), `music_dir` (`/srv/musik`), `port` (`8000`) |
+| `apps.video` | Einstellungen fuer Modus `"video"`: `media_dir` (`/srv/videos`), `fit` (`contain`\|`cover`), `muted`, `shuffle`, `transition` (`fade`\|`none`), `image_duration_sec`, `auto_transcode`, `playlist` |
 | `splash_seconds` | `0`–`120` Sekunden (`0` deaktiviert `/splash`) |
 | `wallpaper_url` | Optionale `http(s)://`-Bild-URL (JPEG/PNG/WebP, max. 15 MB); wird lokal unter `/etc/kiosk/wallpaper.jpg` gespeichert |
 | `gesture_enabled` | `true`/`false` – aktiviert die globale Admin-Touch-Geste (`4× Oben-Links → 4× Oben-Rechts`) |
@@ -295,6 +298,12 @@ Alle Hardware-Aufrufe laufen mit `LC_ALL=C`, `DISPLAY=:0`, `XAUTHORITY` und `XDG
 | `GET /api/tailscale/qr.svg` | Erzeugt lokalen SVG-QR-Code ausschliesslich fuer die aktive Tailscale-Login-URL |
 | `POST /api/tailscale/action` | Steuert Tailscale (`login`, `authkey`, `logout`, `install`) ueber `scripts/tailscale-ctl.sh` (Auth-Keys werden niemals gespeichert) |
 | `POST /api/system-power` | Fuehrt System-Neustart (`reboot`) oder Herunterfahren (`shutdown`) per minimalem sudoers-Eintrag aus |
+| `GET /video-player` | Vollbild-HTML5-Dauerschleife-Player fuer Modus `"video"` (Videos + Bilder, Double-Buffering, Crossfade, Standby-Pause) |
+| `GET /media/videos/<file>` | Streamt hochgeladene Videos/Bilder aus `/srv/videos` inkl. HTTP Range (`206 Partial Content`) |
+| `GET/PUT /api/video/playlist` | Liest oder aktualisiert Playlist-Reihenfolge, Aktiv-Schalter & Wiedergabe-Optionen live |
+| `POST /api/video/upload` | Mehrfach-Upload von Videos (`.mp4/.webm/.mov/.mkv/.avi`) & Bildern (`.jpg/.png/.webp`), `ffprobe`-Analyse & optionale H.264-Auto-Konvertierung |
+| `DELETE /api/video/item/<id>` | Entfernt einen Eintrag aus Playlist und `/srv/videos` |
+| `POST /api/video/control` | Fernsteuerung des laufenden Video-Players (`{"action": "next"\|"prev"\|"restart"}`) |
 | `GET /api/apps/jukebox/status` | Liefert Installations-, Prozess-, Healthcheck- (`Songs`, `Clients`, `PID`, `Laufzeit`) und Installationsstatus der Party-Jukebox |
 | `POST /api/apps/jukebox/install` | Startet idempotente Installation/Aktualisierung (`apps/jukebox-install.sh`) im Hintergrund; aktiviert & startet optional die Jukebox direkt im Anschluss |
 | `GET /api/apps/jukebox/install-log` | Liefert Live-Installationsstatus und Logausgabe aus `/tmp/kiosx-jukebox-install.log` |

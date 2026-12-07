@@ -95,6 +95,8 @@ while true; do
             fi
         fi
         KIOSK_URL="http://127.0.0.1:${JB_PORT}/"
+    elif [ "${KIOSK_MODE}" = "video" ]; then
+        KIOSK_URL="http://127.0.0.1:${KIOSK_PORT}/video-player"
     fi
 
     SPLASH_SEC="$(jq -r '.splash_seconds // 15' "${CONFIG_FILE}" 2>/dev/null || printf '%s' "15")"
