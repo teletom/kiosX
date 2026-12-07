@@ -617,8 +617,13 @@ chmod 0664 "${CONFIG_FILE}"
 VIDEO_DIR="$(jq -r '.apps.video.media_dir // "/srv/videos"' "${CONFIG_FILE}" 2>/dev/null || echo "/srv/videos")"
 if [[ "${VIDEO_DIR}" == /* ]]; then
     mkdir -p "${VIDEO_DIR}"
-    chown "${KIOSK_USER}:${KIOSK_USER}" "${VIDEO_DIR}"
+    chown -R "${KIOSK_USER}:${KIOSK_USER}" "${VIDEO_DIR}"
     chmod 0775 "${VIDEO_DIR}"
+fi
+# Falls bereits ein Ordner /srv/video (ohne 's') existiert, Rechte dort ebenfalls sauber setzen
+if [[ -d /srv/video && "${VIDEO_DIR}" != "/srv/video" ]]; then
+    chown -R "${KIOSK_USER}:${KIOSK_USER}" /srv/video
+    chmod 0775 /srv/video
 fi
 
 # 7. Avahi / mDNS fuer LAN-Erreichbarkeit (<hostname>.local & kiosx-<id>.local)

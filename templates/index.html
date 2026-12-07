@@ -1073,7 +1073,16 @@
               </a>
             </div>
 
+            <div id="video-dir-alert" class="hw-alert" {% if video_state.disk.writable %}hidden{% endif %} style="margin-bottom: 0.75rem;">
+              Achtung: Keine Schreibrechte in <code id="video-dir-alert-path">{{ video_state.media_dir }}</code> (Uploads schlagen sonst fehl). Bitte einmal <code>sudo bash /opt/kiosX/install.sh --skip-netplan</code> ausf&uuml;hren oder einen beschreibbaren Ordner w&auml;hlen.
+            </div>
+
             <div class="grid">
+              <label for="video-media-dir">
+                Video-Ordner (Dateien im Ordner werden automatisch eingelesen)
+                <input type="text" id="video-media-dir" value="{{ config.apps.video.media_dir }}" placeholder="/srv/videos">
+              </label>
+
               <label for="video-fit">
                 Bild-Skalierung
                 <select id="video-fit">
@@ -1129,7 +1138,7 @@
               <button type="button" id="btn-vid-prev" class="secondary outline" style="padding: 0.35rem 0.75rem; font-size: 0.85rem;">&laquo; Zur&uuml;ck</button>
               <button type="button" id="btn-vid-next" class="secondary outline" style="padding: 0.35rem 0.75rem; font-size: 0.85rem;">N&auml;chster &raquo;</button>
               <button type="button" id="btn-vid-restart" class="secondary outline" style="padding: 0.35rem 0.75rem; font-size: 0.85rem;">Von vorne</button>
-              <button type="button" id="btn-vid-refresh" class="secondary outline" style="padding: 0.35rem 0.75rem; font-size: 0.85rem;">Liste aktualisieren</button>
+              <button type="button" id="btn-vid-refresh" class="secondary outline" style="padding: 0.35rem 0.75rem; font-size: 0.85rem;">Ordner neu einlesen</button>
             </div>
 
             <div class="playlist-list" id="video-playlist-list"></div>
@@ -2251,6 +2260,13 @@
       }
 
       if ($("video-dir-val")) $("video-dir-val").textContent = vid.media_dir || "/srv/videos";
+      if ($("video-media-dir") && document.activeElement !== $("video-media-dir")) {
+        $("video-media-dir").value = vid.media_dir || "/srv/videos";
+      }
+      if ($("video-dir-alert") && vid.disk) {
+        $("video-dir-alert").hidden = Boolean(vid.disk.writable);
+        if ($("video-dir-alert-path")) $("video-dir-alert-path").textContent = vid.media_dir || "/srv/videos";
+      }
       if ($("video-disk-val") && vid.disk) {
         $("video-disk-val").textContent = `${vid.disk.free_gb} GB frei (${vid.disk.media_mb} MB genutzt)`;
       }
@@ -2417,6 +2433,7 @@
 
     function readVideoSettingsPayload() {
       return {
+        media_dir: ($("video-media-dir") ? $("video-media-dir").value.trim() : "") || "/srv/videos",
         fit: $("video-fit").value,
         transition: $("video-transition").value,
         image_duration_sec: parseInt($("video-image-duration").value, 10) || 10,
@@ -2491,7 +2508,12 @@
       xhr.onerror = () => {
         wrap.hidden = true;
         $("video-file-input").value = "";
-        showToast("Netzwerkfehler beim Hochladen.", "error");
+        showToast("Upload abgebrochen (Netzwerk-/WLAN-Verbindung unterbrochen oder Datei zu gross).", "error");
+      };
+      xhr.onabort = () => {
+        wrap.hidden = true;
+        $("video-file-input").value = "";
+        showToast("Upload wurde abgebrochen.", "warning");
       };
       xhr.send(fd);
     }
@@ -2521,7 +2543,7 @@
       });
     }
 
-    ["video-fit", "video-transition", "video-image-duration", "video-muted", "video-shuffle", "video-auto-transcode"].forEach((id) => {
+    ["video-media-dir", "video-fit", "video-transition", "video-image-duration", "video-muted", "video-shuffle", "video-auto-transcode"].forEach((id) => {
       const el = $(id);
       if (el) el.addEventListener("change", () => saveVideoPlaylist(true));
     });
@@ -2547,7 +2569,20 @@
     $("btn-vid-prev").addEventListener("click", (e) => sendVideoControl("prev", e.currentTarget));
     $("btn-vid-next").addEventListener("click", (e) => sendVideoControl("next", e.currentTarget));
     $("btn-vid-restart").addEventListener("click", (e) => sendVideoControl("restart", e.currentTarget));
-    $("btn-vid-refresh").addEventListener("click", () => refreshVideoState(true));
+    $("btn-vid-refresh").addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      setBusy(btn, true, "Scanne...");
+      try {
+        const res = await fetch("/api/video/scan", { method: "POST" });
+        const data = await res.json();
+        if (data.video) renderVideoState(data.video);
+        showToast(data.message || "Ordner geprueft.", res.ok && data.ok ? "info" : "error");
+      } catch (err) {
+        showToast(`Fehler beim Einlesen: ${err.message}`, "error");
+      } finally {
+        setBusy(btn, false);
+      }
+    });
 
     // -------------------------------------------------------------------------
     // Zeitplan-Editor (Inhouse, Messe, Eigener Zeitplan, 24h-Format HH:MM)

@@ -47,7 +47,7 @@ Systemstart (Ubuntu Server minimized)
 ### Repository (`/opt/kiosX`)
 ```text
 /opt/kiosX/
-├── VERSION                    # Semantische Versionsnummer (aktuell 2.5.1)
+├── VERSION                    # Semantische Versionsnummer (aktuell 2.5.2)
 ├── install.sh                 # Idempotentes Installations- & Update-Skript
 ├── kiosx                      # SSH-faehiges CLI-Tool (verlinkt als /usr/local/bin/kiosx)
 ├── kiosk-watchdog.sh          # Chromium-Watchdog-Schleife (POSIX sh, Modus- & Pause-Flag-faehig)
@@ -307,6 +307,7 @@ Alle Hardware-Aufrufe laufen mit `LC_ALL=C`, `DISPLAY=:0`, `XAUTHORITY` und `XDG
 | `GET /media/videos/<file>` | Streamt hochgeladene Videos/Bilder aus `/srv/videos` inkl. HTTP Range (`206 Partial Content`) |
 | `GET/PUT /api/video/playlist` | Liest oder aktualisiert Playlist-Reihenfolge, Aktiv-Schalter & Wiedergabe-Optionen live |
 | `POST /api/video/upload` | Mehrfach-Upload von Videos (`.mp4/.webm/.mov/.mkv/.avi`) & Bildern (`.jpg/.png/.webp`), `ffprobe`-Analyse & optionale H.264-Auto-Konvertierung |
+| `POST /api/video/scan` | Scannt `media_dir` (`/srv/videos`) nach manuell hineinkopierten Videos/Bildern und nimmt sie automatisch in die Playlist auf |
 | `DELETE /api/video/item/<id>` | Entfernt einen Eintrag aus Playlist und `/srv/videos` |
 | `POST /api/video/control` | Fernsteuerung des laufenden Video-Players (`{"action": "next"\|"prev"\|"restart"}`) |
 | `GET /api/apps/jukebox/status` | Liefert Installations-, Prozess-, Healthcheck- (`Songs`, `Clients`, `PID`, `Laufzeit`) und Installationsstatus der Party-Jukebox |

@@ -2587,8 +2587,88 @@ class VideoPlaylistManager:
 
         return item, None
 
-    def get_state(self, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    def sync_folder_files(self, cfg: dict[str, Any] | None = None) -> int:
+        """Scannt media_dir nach vorhandenen Videos/Bildern, die noch nicht in der Playlist stehen."""
         cfg = cfg or load_config(ensure_id=False)
+        vid = cfg.setdefault("apps", {}).setdefault("video", copy.deepcopy(DEFAULT_CONFIG["apps"]["video"]))
+        mdir = self.get_media_dir(cfg)
+        if not mdir.is_dir():
+            return 0
+
+        playlist = vid.setdefault("playlist", [])
+        tracked = {os.path.basename(str(it.get("filename") or "")) for it in playlist if isinstance(it, dict)}
+        allowed_exts = set(VIDEO_ALLOWED_EXTS + IMAGE_ALLOWED_EXTS)
+        auto_transcode = bool(vid.get("auto_transcode", True))
+        can_transcode = auto_transcode and bool(shutil.which("ffmpeg")) and os.access(mdir, os.W_OK)
+
+        discovered: list[tuple[dict[str, Any], Path, bool]] = []
+        try:
+            entries = sorted(mdir.iterdir(), key=lambda p: p.name.lower())
+        except OSError:
+            return 0
+
+        for fpath in entries:
+            if not fpath.is_file() or fpath.name.startswith("."):
+                continue
+            if fpath.name in tracked:
+                continue
+            ext = fpath.suffix.lower()
+            if ext not in allowed_exts:
+                continue
+            try:
+                size_bytes = fpath.stat().st_size
+            except OSError:
+                continue
+            if size_bytes <= 0:
+                continue
+
+            media_type = "video" if ext in VIDEO_ALLOWED_EXTS else "image"
+            item_id = "v_" + secrets.token_hex(4)
+            stem = fpath.stem
+            # Eventuelles altes v_<hex>_ Praefix fuer schoeneren Titel entfernen
+            clean_title = re.sub(r"^v_[0-9a-f]{8}_", "", stem)
+            title = re.sub(r"[_-]+", " ", clean_title).strip()[:100] or stem
+            meta = self.probe_media(fpath, media_type)
+            will_transcode = media_type == "video" and meta["needs_transcode"] and can_transcode
+
+            item = {
+                "id": item_id,
+                "filename": fpath.name,
+                "title": title,
+                "type": media_type,
+                "enabled": True,
+                "duration_sec": meta["duration_sec"],
+                "resolution": meta["resolution"],
+                "size_bytes": size_bytes,
+                "codec": meta["video_codec"] or ext.lstrip("."),
+                "status": "transcoding" if will_transcode else "ready",
+                "error": "",
+            }
+            discovered.append((item, fpath, will_transcode))
+            tracked.add(fpath.name)
+
+        if not discovered:
+            return 0
+
+        for item, _fpath, _wt in discovered:
+            playlist.append(item)
+
+        try:
+            save_config_atomic(cfg)
+        except OSError:
+            pass
+        self.bump_revision()
+
+        for item, fpath, wt in discovered:
+            if wt:
+                self._enqueue_transcode(item["id"], fpath)
+
+        return len(discovered)
+
+    def get_state(self, cfg: dict[str, Any] | None = None, sync_disk: bool = True) -> dict[str, Any]:
+        cfg = cfg or load_config(ensure_id=False)
+        if sync_disk:
+            self.sync_folder_files(cfg)
         vid = (cfg.get("apps") or {}).get("video") or copy.deepcopy(DEFAULT_CONFIG["apps"]["video"])
         mdir = self.get_media_dir(cfg)
 
@@ -3847,10 +3927,28 @@ def save_settings():
     )
 
 
+@app.errorhandler(413)
+def handle_request_entity_too_large(_err):
+    return jsonify({"ok": False, "message": "Datei ist zu gross (maximale Upload-Groesse: 2 GB)."}), 413
+
+
 @app.route("/api/video/playlist", methods=["GET"])
 def api_video_playlist_get():
     cfg = load_config(ensure_id=False)
-    return jsonify({"ok": True, "video": video_manager.get_state(cfg)})
+    return jsonify({"ok": True, "video": video_manager.get_state(cfg, sync_disk=True)})
+
+
+@app.route("/api/video/scan", methods=["POST"])
+def api_video_scan():
+    cfg = load_config()
+    added_count = video_manager.sync_folder_files(cfg)
+    state = video_manager.get_state(cfg, sync_disk=False)
+    msg = (
+        f"{added_count} neue Datei(en) in '{state['media_dir']}' gefunden und zur Playlist hinzugefuegt."
+        if added_count > 0
+        else f"Ordner '{state['media_dir']}' geprueft – keine neuen Dateien gefunden."
+    )
+    return jsonify({"ok": True, "added_count": added_count, "message": msg, "video": state})
 
 
 @app.route("/api/video/upload", methods=["POST"])
@@ -3890,6 +3988,10 @@ def api_video_playlist_put():
     vid = cfg.setdefault("apps", {}).setdefault("video", copy.deepcopy(DEFAULT_CONFIG["apps"]["video"]))
 
     # Wiedergabe-Optionen uebernehmen, falls uebergeben
+    if "media_dir" in payload:
+        mdir_val = str(payload.get("media_dir") or "").strip()
+        if mdir_val.startswith("/"):
+            vid["media_dir"] = mdir_val
     for bkey in ("muted", "shuffle", "auto_transcode"):
         if bkey in payload:
             vid[bkey] = bool(payload[bkey])
